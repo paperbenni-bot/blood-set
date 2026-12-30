@@ -2,7 +2,8 @@
 # Builds a signed arm64-v8a APK of the Set practice app.
 #
 # Needs: blood 0.0.26 (on PATH), ANDROID_HOME with platforms;android-34 and
-# build-tools;34.0.0, ANDROID_NDK_HOME (NDK r27 or newer), a JDK (keytool) and zip.
+# build-tools;35.0.0, ANDROID_NDK_HOME (NDK r27 or newer), a JDK (javac for the
+# updater shim, keytool for debug signing) and zip.
 #
 # Optional: SIGNING_KEYSTORE (path to a keystore with alias "release") and
 # SIGNING_PASSWORD. Without them a throwaway debug key is generated per build.
@@ -31,11 +32,21 @@ echo "==> building libset.so with Blood"
 blood build setapp.main --release --emit cdylib --target android-arm64 \
   -o build/lib/arm64-v8a/libset.so
 
+echo "==> compiling updater Java shim (dex)"
+mkdir -p build/classes build/dex
+mapfile -t java_sources < <(find app/android/java -name '*.java' | sort)
+javac -source 8 -target 8 -Xlint:-options -bootclasspath "$platform" \
+  -d build/classes "${java_sources[@]}"
+mapfile -t class_files < <(find build/classes -name '*.class' | sort)
+"$tools/d8" --release --min-api 28 --lib "$platform" --output build/dex "${class_files[@]}"
+ls -la build/dex/classes.dex
+
 echo "==> packaging APK"
 "$tools/aapt2" compile --dir app/res -o build/res.zip
 "$tools/aapt2" link --manifest app/AndroidManifest.xml -I "$platform" \
   -o build/unaligned.apk build/res.zip
-(cd build && zip -q -0 unaligned.apk lib/arm64-v8a/libset.so)
+cp build/dex/classes.dex build/classes.dex
+(cd build && zip -q -0 unaligned.apk lib/arm64-v8a/libset.so && zip -q unaligned.apk classes.dex)
 "$tools/zipalign" -P 16 -f 4 build/unaligned.apk build/aligned.apk
 
 if [ -n "${SIGNING_KEYSTORE:-}" ]; then

@@ -1,0 +1,102 @@
+/// Pure layout and text helpers: grid fitting, clock formatting and status copy.
+namespace setui
+
+const CARD_ASPECT: f32 = 0.68
+/// Upper bound on the card count so the grid never divides by zero or overflows.
+const MAX_CARDS: u64 = 24u64
+
+@derive(Copy)
+pub struct Grid {
+    cols: u64
+    rows: u64
+    cw: f32
+    ch: f32
+    gx: f32
+    gy: f32
+}
+
+pub fn fit_grid(n: u64, aw: f32, ah: f32) -> Grid {
+    let count = std.num.max<u64>(1u64, std.num.min<u64>(n, MAX_CARDS))
+    let gx = 8.0
+    let gy = 10.0
+    let best = Grid { cols: 3u64, rows: 1u64, cw: 0.0, ch: 0.0, gx, gy }
+    for cols in 3..=6u64 {
+        let rows = (count + cols - 1u64) / cols
+        let by_w = (aw - (cols - 1u64).to_f32() * gx) / cols.to_f32()
+        let by_h = ((ah - (rows - 1u64).to_f32() * gy) / rows.to_f32()) * CARD_ASPECT
+        let cw = std.num.min<f32>(by_w, by_h)
+        if cw > best.cw {
+            best = Grid { cols, rows, cw, ch: cw / CARD_ASPECT, gx, gy }
+        }
+    }
+    // Keep the last few cards of a finished game from growing into giant tiles.
+    let cap = 122.0
+    if best.cw > cap {
+        best = Grid { cw: cap, ch: cap / CARD_ASPECT, ..best }
+    }
+    if best.cw < 40.0 { best = Grid { cw: 40.0, ch: 40.0 / CARD_ASPECT, ..best } }
+    best
+}
+
+fn pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+pub fn time_text(ns: u64) -> str {
+    let secs = ns / 1_000_000_000u64
+    let m = secs / 60u64
+    let s = secs % 60u64
+    "$m:${pad2(s)}"
+}
+
+pub fn status_text(s: State) -> str {
+    if s.error { return "Not a set — pick again" }
+    if s.flash == FLASH_SET { return "SET! Nice find" }
+    if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
+    if s.flash == FLASH_HINT { return "Hint: the blue cards form a set" }
+    if s.game.phase == setgame.Phase.Finished {
+        if s.game.board.is_empty() { return "Every last card found a set" }
+        return "No sets left on the table"
+    }
+    match s.game.selected.len() {
+        0u64 => if s.hint_active { "Tap a blue card" } else { "Tap three cards that form a set" }
+        1u64 => "1 picked — choose 2 more"
+        _ => "2 picked — choose the third"
+    }
+}
+
+pub fn status_color(s: State, quiet: ui.Color) -> ui.Color {
+    if s.error { return col_salmon() }
+    if s.flash == FLASH_SET { return col_mint() }
+    if s.flash == FLASH_HINT { return col_sky() }
+    if s.flash == FLASH_DEAL { return col_gold() }
+    if s.game.phase == setgame.Phase.Finished { return col_mint() }
+    quiet
+}
+
+/// Identity of the current status line; changing it remounts the status text so it animates.
+pub fn status_token(s: State) -> u64 {
+    let kind: u64 = if s.error {
+        1u64
+    } else if s.flash == FLASH_SET {
+        2u64
+    } else if s.flash == FLASH_DEAL {
+        3u64
+    } else if s.flash == FLASH_HINT {
+        4u64
+    } else if s.game.phase == setgame.Phase.Finished {
+        5u64
+    } else if s.hint_active {
+        6u64
+    } else {
+        7u64
+    }
+    let picked = s.game.selected.len() % 4u64
+    // Include the game and hint counters so a fresh game or new hint remounts even with the same copy.
+    kind * 1024u64 + picked * 16u64 + (s.game_no % 8u64) * 2u64 + (s.hint_no % 2u64)
+}
+
+/// Whether the update banner takes a row at the top of the layout.
+pub fn update_banner_visible(s: State) -> bool {
+    s.update_stage != UPDATE_NONE && !s.update_dismissed && s.game.phase == setgame.Phase.Playing
+}

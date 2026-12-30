@@ -1,0 +1,13 @@
+/// Build-time tool: rasterises the white Set-symbol masks with pkg/svg and emits
+/// `core/symbol_masks.blood` (base64 alpha masks) so the app never runs the SVG
+/// rasteriser at startup. Run `scripts/gen-symbol-masks.sh` after editing symbols.
+Package {
+    name: "gen_masks"
+    version: "0.1.0"
+    entry: "gen_masks.main"
+    caps: [.Fs, .Stdio]
+    deps: [
+        Dep { name: "set_core", source: .Path { path: "../../core" } },
+        Dep { name: "svg", source: .Blood },
+    ]
+}

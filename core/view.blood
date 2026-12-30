@@ -1,0 +1,397 @@
+/// Screen layout and drawing for the Set practice app.
+namespace setui
+
+/// Image handle of the symbol texture for `shape` × `shading` × `color` (0 = not uploaded).
+pub fn State.symbol_image(s: State, shape: u8, shading: u8, color: u8) -> ui.ImageId {
+    let idx = shape.to_u64() * 9u64 + shading.to_u64() * 3u64 + color.to_u64()
+    let raw = if idx < s.images.len() { s.images[idx] } else { 0u32 }
+    ui.ImageId { raw }
+}
+
+fn header(mut v: ui.View<Msg>, s: State, ink: ui.Color) {
+    let title_font = ui.Font {
+        letter_spacing: 1.5
+        ..ui.Font.aligned(29.0, ui.FACE_BOLD, .Left)
+    }
+    let title_style = v.style(text_style(title_font, ink))
+    let tag_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
+    }
+    let tag_style = v.style(ui.Style {
+        font: tag_font
+        color: .Some(col_mint())
+        bg: .Some(rgba(0xFF_FFFF, 0.09))
+        radius: 7.0
+        pad: ui.Insets.xy(8.0, 4.5)
+    })
+    let deck_font = ui.Font {
+        letter_spacing: 0.4
+        ..ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right)
+    }
+    let deck_style = v.style(ui.Style {
+        font: deck_font
+        color: .Some(if s.game.deck.is_empty() { col_gold() } else { ink })
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        radius: 11.0
+        pad: ui.Insets.xy(11.0, 7.0)
+    })
+    v.row("header", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+        v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
+            v.text("title", "SET", title_style)
+            v.text("tag", "PRACTICE", tag_style)
+        }
+        v.text("deck", if s.game.deck.is_empty() { "Last cards" } else { "Deck ${s.game.deck.len()}" }, deck_style)
+    }
+}
+
+fn chip(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
+    let value_style = v.style(text_style(font_center(19.0, ui.FACE_BOLD), ink))
+    let label_font = ui.Font {
+        letter_spacing: 0.9
+        ..ui.Font.aligned(8.8, ui.FACE_BOLD, .Center)
+    }
+    let label_style = v.style(text_style(label_font, quiet))
+    let chip_style = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        radius: 14.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.06))
+    })
+    v.col(key, ui.Box {
+        w: .Fill, h: .Fill, style: chip_style, align: .Center, justify: .Center, gap: 0.0
+    }) { mut v =>
+        v.text("v", value, value_style)
+        v.text("l", label, label_style)
+    }
+}
+
+fn stats(mut v: ui.View<Msg>, s: State, now_ns: u64, ink: ui.Color, quiet: ui.Color) {
+    let time = time_text(elapsed_ns(s, now_ns))
+    v.row("stats", ui.Box { w: .Fill, h: .Fixed(56.0), gap: 8.0 }) { mut v =>
+        chip(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+        chip(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+        chip(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+        chip(mut v, "time", time, "TIME", ink, quiet)
+    }
+}
+
+fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
+    let c = s.game.board[idx]
+    let selected = s.game.is_selected(idx)
+    let is_hint = s.hint_active && (idx == s.hint_a || idx == s.hint_b || idx == s.hint_c)
+    let is_error = s.error && selected
+    let bg = if is_error {
+        col_card_error()
+    } else if selected {
+        col_card_selected()
+    } else {
+        col_card()
+    }
+    let edge = if is_error {
+        col_error_edge()
+    } else if selected {
+        col_selected_edge()
+    } else if is_hint {
+        col_hint_edge()
+    } else {
+        col_card_edge()
+    }
+    let border_w = if is_error || selected || is_hint { 3.0 } else { 1.0 }
+    let radius = std.num.max<f32>(8.0, cw * 0.095)
+    let scale = if is_error { 0.955 } else if selected { 1.04 } else { 1.0 }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        radius
+        border_w
+        border: .Some(edge)
+        shadow_blur: 12.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.20
+        scale
+        animate: true
+        transition: .Curve(motion.POP.enter)
+        fade_enter: true
+        enter_dy: 6.0
+    })
+    let sw = cw * 0.64
+    let sh = sw * SYMBOL_ASPECT
+    let gap = std.num.max<f32>(2.0, cw * 0.045)
+    let shape = c.shape()
+    let shading = c.shading()
+    let color = c.color()
+    let count = c.count().to_u64()
+    // `c$idx` is the stable slot for taps and tests; `card_${code}` remounts when a
+    // card is replaced so the new card pops in.
+    v.stack("c$idx", ui.Box { w: .Fixed(cw), h: .Fixed(ch) }) { mut v =>
+        v.on_click(Msg.Pick(idx))
+        v.stack("card_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            v.col("symbols", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap }) { mut v =>
+                for k in 0..count {
+                    v.image("s$k", ui.Size { w: sw, h: sh }, s.symbol_image(shape, shading, color))
+                }
+            }
+        }
+    }
+}
+
+fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
+    let n = s.game.board.len()
+    if n == 0u64 { return }
+    let aw = vp.w - 32.0
+    let banner_extra = if update_banner_visible(s) { 50.0 } else { 0.0 }
+    let ah = vp.h - 246.0 - banner_extra - s.safe_top - s.safe_bottom
+    let g = fit_grid(n, aw, ah)
+    v.col("grid", ui.Box {
+        w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center
+    }) { mut v =>
+        for r in 0..g.rows {
+            let first = r * g.cols
+            if first >= n { break }
+            let in_row = std.num.min<u64>(g.cols, n - first)
+            v.row_ix(r, ui.Box {
+                w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
+            }) { mut v =>
+                for c in 0..in_row {
+                    card(mut v, s, first + c, g.cw, g.ch)
+                }
+            }
+        }
+    }
+}
+
+fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let status_style = v.style(ui.Style {
+        fade_enter: true
+        enter_dy: 5.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+        font: font_center(13.0, ui.FACE_SEMIBOLD)
+        color: .Some(status_color(s, quiet))
+    })
+    let hint_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), ink))
+    let hint_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.085))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 16.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let new_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), col_primary_ink()))
+    let new_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(col_gold_hover())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 16.0
+        shadow_blur: 14.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.22
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
+        v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+            v.row("hint", ui.Box {
+                w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, pad: ui.Insets.xy(0.0, 0.0)
+            }) { mut v =>
+                v.on_click(Msg.Hint)
+                v.text("l", "Hint", hint_label)
+            }
+            v.row("new", ui.Box {
+                w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center
+            }) { mut v =>
+                v.on_click(Msg.NewGame)
+                v.text("l", "New Game", new_label)
+            }
+        }
+    }
+}
+
+fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
+    let stage = s.update_stage
+    let tag = if s.update_tag.len() > 0u64 { s.update_tag } else { "available" }
+    let msg = if stage == UPDATE_READY {
+        "Update $tag ready"
+    } else if stage == UPDATE_FAILED {
+        "Update $tag — update failed"
+    } else {
+        "Update $tag — downloading…"
+    }
+    let tint = if stage == UPDATE_READY {
+        col_gold()
+    } else if stage == UPDATE_FAILED {
+        col_salmon()
+    } else {
+        col_sky()
+    }
+    let banner_style = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        radius: 13.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.12))
+        fade_enter: true
+        enter_dy: -8.0
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    let msg_style = v.style(text_style(font(12.5, ui.FACE_SEMIBOLD), tint))
+    let install_label = v.style(text_style(font_center(12.5, ui.FACE_BOLD), col_primary_ink()))
+    let install_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 10.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let dismiss_style = v.style(text_style(font_center(17.0, ui.FACE_BOLD), quiet))
+    let dismiss_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.06))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.16))
+        radius: 10.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    v.row("update", ui.Box {
+        w: .Fill, h: .Fixed(38.0), style: banner_style, align: .Center, justify: .SpaceBetween,
+        gap: 8.0, pad: ui.Insets.xy(12.0, 0.0)
+    }) { mut v =>
+        v.text("update_text", msg, msg_style)
+        v.row("update_actions", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .End, gap: 6.0 }) { mut v =>
+            if stage == UPDATE_READY {
+                v.row("install", ui.Box {
+                    w: .Hug, h: .Fixed(28.0), style: install_box, align: .Center, justify: .Center,
+                    pad: ui.Insets.xy(11.0, 0.0)
+                }) { mut v =>
+                    v.on_click(Msg.InstallUpdate)
+                    v.text("l", "Install", install_label)
+                }
+            }
+            v.row("dismiss", ui.Box {
+                w: .Fixed(28.0), h: .Fixed(28.0), style: dismiss_box, align: .Center, justify: .Center
+            }) { mut v =>
+                v.on_click(Msg.DismissUpdate)
+                v.text("l", "×", dismiss_style)
+            }
+        }
+    }
+}
+
+fn over_stat(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
+    let value_style = v.style(text_style(font_center(20.0, ui.FACE_BOLD), ink))
+    let label_style = v.style(text_style(font_center(9.0, ui.FACE_BOLD), quiet))
+    let box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        radius: 13.0
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(62.0), style: box, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
+        v.text("v", value, value_style)
+        v.text("l", label, label_style)
+    }
+}
+
+fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let backdrop = v.style(ui.Style {
+        bg: .Some(rgba(0x03100E, 0.74))
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let panel = v.style(ui.Style {
+        bg: .Some(col_panel())
+        radius: 26.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.12))
+        pad: ui.Insets.all(20.0)
+        shadow_blur: 40.0
+        shadow_dy: 14.0
+        shadow_alpha: 0.45
+        fade_enter: true
+        enter_dy: 18.0
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    let kicker_font = ui.Font {
+        letter_spacing: 1.6
+        ..ui.Font.aligned(10.0, ui.FACE_BOLD, .Center)
+    }
+    let kicker = v.style(text_style(kicker_font, col_gold()))
+    let title = v.style(text_style(font_center(25.0, ui.FACE_BOLD), ink))
+    let detail = v.style(text_style(font_center(13.0, ui.FACE_MEDIUM), quiet))
+    let new_label = v.style(text_style(font_center(15.5, ui.FACE_BOLD), col_primary_ink()))
+    let new_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(col_gold_hover())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 16.0
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    let leftover = s.game.board.len()
+    let detail_text = if leftover == 0u64 {
+        "Every card found its place."
+    } else if leftover == 1u64 {
+        "1 card was left with no set to join."
+    } else {
+        "$leftover cards were left with no set to join."
+    }
+    v.col("over", ui.Box {
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+    }) { mut v =>
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 12.0 }) { mut v =>
+            v.text("kicker", "GAME OVER", kicker)
+            v.text("title", "All sets found!", title)
+            v.text_box("detail", detail_text, .Fill, .Hug, detail)
+            v.row("stats", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                over_stat(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+                over_stat(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+                over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+                over_stat(mut v, "time", time_text(s.elapsed_ns), "TIME", ink, quiet)
+            }
+            v.row("again", ui.Box { w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(Msg.NewGame)
+                v.text("l", "Play Again", new_label)
+            }
+        }
+    }
+}
+
+/// Draw the whole screen for state `s` at frame time `v.now_ns`.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let now = v.now_ns
+    let ink = col_ink()
+    let quiet = col_quiet()
+    let root_style = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: col_bg_top(), to: col_bg_bottom(), vertical: true })
+    })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { mut v =>
+        v.col("main", ui.Box {
+            w: .Fill
+            h: .Fill
+            gap: 10.0
+            pad: ui.Insets {
+                left: 16.0
+                top: 12.0 + s.safe_top
+                right: 16.0
+                bottom: 12.0 + s.safe_bottom
+            }
+        }) { mut v =>
+            if update_banner_visible(s) {
+                update_banner(mut v, s, quiet)
+            }
+            header(mut v, s, ink)
+            stats(mut v, s, now, ink, quiet)
+            board(mut v, s, vp)
+            footer(mut v, s, ink, quiet)
+        }
+        if s.game.phase == setgame.Phase.Finished {
+            game_over(mut v, s, ink, quiet)
+        }
+    }
+}

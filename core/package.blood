@@ -1,8 +1,9 @@
 /// Pure game rules and UI for the Set practice app. No FFI, so `blood test` runs
-/// on the host without an Android SDK.
+/// on the host without an Android SDK. Symbol masks are baked at build time by
+/// `tools/masks`, so the runtime has no SVG dependency.
 Package {
     name: "set_core"
-    version: "0.1.2"
+    version: "0.2.0"
     caps: []
     deps: [
         Dep {
@@ -13,6 +14,5 @@ Package {
         },
         Dep { name: "ui.tokens", source: .Blood },
         Dep { name: "motion", source: .Blood },
-        Dep { name: "svg", source: .Blood },
     ]
 }

@@ -9,6 +9,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 jobs:
   android:
@@ -151,6 +153,77 @@ jobs:
           name: set-practice-linux
           path: dist/set-practice-linux-x86_64
           if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install lld 19 (wasm-ld for Blood 0.0.26)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld-19
+          wasm-ld-19 --version
+
+      - name: Install Blood 0.0.26
+        run: |
+          base="https://github.com/anomalyco/blood/releases/download/v0.0.26"
+          archive="blood-0.0.26-linux-x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "$base/$archive"
+          curl -fsSL -o "$RUNNER_TEMP/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+          (cd "$RUNNER_TEMP" && grep "  $archive\$" SHA256SUMS.txt > blood.sha256 && sha256sum -c blood.sha256)
+          mkdir -p "$HOME/.local/blood"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+          "$HOME/.local/blood/blood" --version
+
+      - uses: actions/configure-pages@v6
+
+      - name: Build web bundle
+        run: |
+          blood pkg fetch
+          ./scripts/build-web.sh
+
+      - name: Smoke-test the Wasm game logic
+        run: |
+          node -e '
+          const fs = require("fs");
+          (async () => {
+            const { instance } = await WebAssembly.instantiate(fs.readFileSync("dist/web/set-practice.wasm"), {});
+            const e = instance.exports;
+            if (typeof e.__wasm_call_ctors === "function") e.__wasm_call_ctors();
+            if (e.start() !== 0) throw new Error("rules self-check failed");
+            const h = e.new_game(7n);
+            if (!h) throw new Error("new_game failed");
+            const out = e.blood_alloc(64, 16);
+            if (e.board(h, out, 64) < 12) throw new Error("short board");
+            if (e.close_game(h) !== 1) throw new Error("close_game failed");
+            console.log("wasm game logic self-check passed");
+          })().catch(err => { console.error(err); process.exit(1); });
+          '
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/web
+
+  deploy-pages:
+    needs: [web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
 
   publish:
     needs: [android, linux]

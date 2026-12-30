@@ -1,0 +1,46 @@
+namespace setui_tests
+
+test "release tags parse into three numbers" {
+    assert setui.parse_version("v0.2.0") == .Some((0u64, 2u64, 0u64))
+    assert setui.parse_version("0.2.1") == .Some((0u64, 2u64, 1u64))
+    assert setui.parse_version("v12.345.6789") == .Some((12u64, 345u64, 6789u64))
+    assert setui.parse_version("v1.2") is .None
+    assert setui.parse_version("v1.2.3.4") is .None
+    assert setui.parse_version("v1..3") is .None
+    assert setui.parse_version("v1.2.x") is .None
+    assert setui.parse_version("") is .None
+    assert setui.parse_version("continuous") is .None
+}
+
+test "version comparison only accepts strictly newer releases" {
+    assert setui.version_newer("v0.2.1", "0.2.0")
+    assert setui.version_newer("v0.3.0", "v0.2.9")
+    assert setui.version_newer("v1.0.0", "v0.99.99")
+    assert !setui.version_newer("v0.2.0", "0.2.0")
+    assert !setui.version_newer("v0.1.9", "v0.2.0")
+    assert !setui.version_newer("continuous", "v0.2.0")
+    assert !setui.version_newer("v0.2.1", "bad")
+}
+
+test "update reports keep the tag across stages and reset dismissal for a new tag" {
+    let st = setui.State.new(5u64)
+    setui.apply_update(mut st, setui.UPDATE_DOWNLOADING, std.bytes.of_str("v0.3.1"))
+    assert st.update_stage == setui.UPDATE_DOWNLOADING
+    assert st.update_tag == "v0.3.1"
+    setui.apply_update(mut st, setui.UPDATE_READY, [])
+    assert st.update_stage == setui.UPDATE_READY
+    assert st.update_tag == "v0.3.1"
+    st.update_dismissed = true
+    setui.apply_update(mut st, setui.UPDATE_READY, std.bytes.of_str("v0.3.1"))
+    assert st.update_dismissed
+    setui.apply_update(mut st, setui.UPDATE_DOWNLOADING, std.bytes.of_str("v0.4.0"))
+    assert st.update_tag == "v0.4.0"
+    assert !st.update_dismissed
+    // Snapshots never carry runtime updater state into a new process.
+    st.update_install_requested = true
+    let back = setui.restore(std.bytes.of_str(setui.snapshot(st)))
+    assert back.update_stage == setui.UPDATE_NONE
+    assert back.update_tag == ""
+    assert !back.update_dismissed
+    assert !back.update_install_requested
+}

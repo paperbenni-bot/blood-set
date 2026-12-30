@@ -1,0 +1,26 @@
+/// Browser build of the shared game code, compiled to `wasm32-unknown-unknown`.
+///
+/// Blood 0.0.26 has no native browser backend (no DOM, canvas or WebGPU bindings
+/// in Blood itself), so the web build is headless game logic plus a tiny JS shell
+/// that starts the module. There is no JS or DOM frontend; see `web/static/index.html`
+/// and the README for what is not yet possible.
+Package {
+    name: "set_web"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "set_core", source: .Path { path: "../core" } },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "start",
+            "new_game",
+            "close_game",
+            "restart",
+            "board",
+            "selected",
+            "pick",
+            "hint",
+            "stats",
+        ]
+    }
+}

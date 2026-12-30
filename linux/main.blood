@@ -4,80 +4,80 @@
 ///   set-linux --headless-render out.png --frames 2    offscreen render through wgpu/Vulkan
 ///   set-linux --demo hint --headless-render hint.png --frames 2
 ///
-/// `--demo` plays the game into a named state through the same `setui` update and pick
-/// code (`fresh`, `picked`, `invalid`, `hint` or `over`) so screenshots can be rendered
-/// without a device.
+/// `--demo` plays the game into a named state through `setui.demo_state` so screenshots
+/// can be rendered without a device (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`).
+/// In interactive mode a background task checks GitHub for a newer release, downloads it,
+/// and the update banner installs it (replace binary + restart); headless renders skip it.
 namespace set_linux
 
-priv fn demo_state(seed: u64, name: str) -> setui.State {
-    let s = setui.State.new(seed)
-    match name {
-        "hint" => {
-            let cmds = ui.Cmds.new<setui.Msg>()
-            let _ = setui.on(mut s, .Hint, move cmds)
+fn linux_on(mut s: setui.State, move msg: setui.Msg, move cmds: ui.Cmds<setui.Msg>) -> ui.Cmds<setui.Msg> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let out = setui.on(mut s, move msg, move cmds)
+    setupd.poll(mut s)
+    if s.update_install_requested {
+        s.update_install_requested = false
+        if setupd.install(setupd.cache_dir()) {
+            s.update_restart_requested = true
+            out.quit()
+        } else {
+            s.update_stage = setui.UPDATE_FAILED
         }
-        "picked" => {
-            let _ = s.game.pick(0u64)
-            let _ = s.game.pick(5u64)
-        }
-        "invalid" => {
-            // Pick the first three board cards that do not form a set.
-            let n = s.game.board.len()
-            let (x, y, z) = (0u64, 1u64, 2u64)
-            let found = false
-            for i in 0..n {
-                for j in i + 1..n {
-                    for k in j + 1..n {
-                        if !found && !setgame.forms_set(s.game.board[i], s.game.board[j], s.game.board[k]) {
-                            x = i
-                            y = j
-                            z = k
-                            found = true
-                        }
-                    }
-                }
-            }
-            let _ = s.game.pick(x)
-            let _ = s.game.pick(y)
-            let _ = s.game.pick(z)
-            s.error = found
-            s.error_no = 1u64
-        }
-        "over" => {
-            // Greedy play-out to a real finished game, then a plausible practice record.
-            let guard: u64 = 0u64
-            while s.game.phase == setgame.Phase.Playing && guard < 60u64 {
-                let .Some((i, j, k)) = s.game.find_set() else { break }
-                let _ = s.game.pick(i)
-                let _ = s.game.pick(j)
-                let _ = s.game.pick(k)
-            }
-            s.game.mistakes = 3u64
-            s.game.hints = 1u64
-            s.elapsed_ns = 161_000_000_000u64
-        }
-        _ => {}
     }
-    s
+    move out
 }
 
-pub fn main() -> u8 needs { std.sys.Env } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Process } fails { std.os.Errno } {
     let args = std.os.args()
     let demo = "fresh"
+    let headless = false
     let i: u64 = 0u64
-    while i + 1u64 < args.len() {
-        if args[i] == "--demo" { demo = args[i + 1u64] }
+    while i < args.len() {
+        if args[i] == "--demo" && i + 1u64 < args.len() {
+            demo = args[i + 1u64]
+            i += 1u64
+        } else if args[i] == "--headless-render" {
+            headless = true
+        }
         i += 1u64
     }
+    // Resolve the executable path before an update replaces it: /proc/self/exe would
+    // otherwise read "<path> (deleted)" when restarting after the atomic rename.
+    let exe_path = std.os.self_path()?
     let seed: u64 = if demo == "fresh" { std.perf.now_ns() } else { 0x5E7u64 }
-    let state = demo_state(seed, demo)
+    let state = setui.demo_state(seed, demo)
+    let interactive = !headless
+    let updater_dir = if interactive { setupd.ensure_cache_dir() } else { "" }
+    if interactive { setupd.reset_status(updater_dir) }
+    let api = setupd.api_url()
+    let local_api = api.starts_with("http://")
+    let fetch_cfg = http.ClientFetchConfig { allow_http: local_api, allow_private_ips: local_api }
+
     provide { ui.WindowHost } {
         let sh = ui.Window.open(411.0, 860.0, "Set Practice", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
         if !sh.is_open() { return 2u8 }
         defer sh.close()
         state.images = setui.upload_symbol_images(ui.Window.host_handle(sh))
         let scene = ui.Scene.new<setui.Msg>(411.0, 860.0)
-        sh.run_with(mut scene, mut state, 16u64, setui.draw, setui.on)
+        if interactive {
+            if state.game.phase == setgame.Phase.Playing {
+                // Seed the 500 ms clock tick; setui.on re-arms each Tick thereafter.
+                scene.later.push(ui.engine.Later {
+                    due_ns: std.u64.saturating_add(std.perf.now_ns(), 500_000_000u64)
+                    msg: setui.Msg.Tick(state.game_no)
+                })
+            }
+            provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(fetch_cfg) } {
+                scope {
+                    let task = fork { setupd.check_and_download(updater_dir, api) }
+                    sh.run_with(mut scene, mut state, 16u64, setui.draw, linux_on)
+                    std.tasks.Task.cancel(move task)
+                }
+            }
+        } else {
+            sh.run_with(mut scene, mut state, 16u64, setui.draw, setui.on)
+        }
+    }
+    if state.update_restart_requested && exe_path.len() > 0u64 {
+        let _ = setupd.spawn_self(exe_path)
     }
     0u8
 }

@@ -1,9 +1,10 @@
-/// Set symbols as SVG documents, rasterised on the device with Blood's `pkg/svg`
-/// (analytic anti-aliased fills and strokes) and uploaded to the GPU as textures.
+/// Set symbols: SVG definitions (rasterised at build time by `tools/masks` into
+/// `symbol_masks.blood`) decoded into tinted RGBA textures and uploaded to the GPU.
 ///
-/// One white mask is rendered for each shape × shading (3 × 3 = 9 renders) and tinted
-/// into the three symbol colours, giving 27 small RGBA images (160×100) that the card
-/// draws with `v.image`. Solid symbols are a single filled SVG path — no scanline tricks.
+/// One white alpha mask exists for each shape × shading (3 × 3 = 9 masks, 160×100),
+/// baked into base64 constants at build time so the app never runs an SVG rasteriser
+/// at startup. Tinting each mask into the three symbol colours gives 27 small RGBA
+/// images that cards draw with `v.image`.
 namespace setui
 
 pub const SHAPE_DIAMOND: u8 = 0u8
@@ -28,7 +29,7 @@ const HX: f32 = 92.0
 const HY: f32 = 54.0
 
 /// Half the horizontal width (in viewBox units) of the symbol at height ratio `t`.
-priv fn half_at(shape: u8, t: f32) -> f32 {
+fn half_at(shape: u8, t: f32) -> f32 {
     match shape {
         SHAPE_DIAMOND => HX * (1.0 - std.f32.abs(t)),
         SHAPE_OVAL => {
@@ -40,7 +41,7 @@ priv fn half_at(shape: u8, t: f32) -> f32 {
 }
 
 /// Horizontal offset of the symbol's centreline at height ratio `t`.
-priv fn center_at(shape: u8, t: f32) -> f32 {
+fn center_at(shape: u8, t: f32) -> f32 {
     if shape == SHAPE_SQUIGGLE {
         HX * 0.31 * std.f32.sin(std.f32.PI * t)
     } else {
@@ -51,7 +52,7 @@ priv fn center_at(shape: u8, t: f32) -> f32 {
 /// Path data for the three shape outlines in the 200 × 124 viewBox.
 /// The squiggle is a closed ribbon: a left edge swinging left then right, a flat
 /// bottom, a right edge swinging right then left, and a flat top.
-priv fn shape_d(shape: u8) -> str {
+fn shape_d(shape: u8) -> str {
     match shape {
         SHAPE_DIAMOND => "M100,8 L192,62 L100,116 L8,62 Z",
         SHAPE_OVAL => "M8,62 A92,54 0 1 0 192,62 A92,54 0 1 0 8,62 Z",
@@ -59,20 +60,18 @@ priv fn shape_d(shape: u8) -> str {
     }
 }
 
-priv fn line_svg(x1: f32, y: f32, x2: f32, stroke_width: f32) -> str {
+fn line_svg(x1: f32, y: f32, x2: f32, stroke_width: f32) -> str {
     "<line x1='$x1' y1='$y' x2='$x2' y2='$y' stroke='#fff' stroke-width='$stroke_width'/>"
 }
 
-/// The white-on-transparent SVG for one shape in one shading.
+/// The white-on-transparent SVG for one shape in one shading. `tools/masks`
+/// rasterises these into `symbol_masks.blood`; tests keep them honest.
 pub fn symbol_svg(shape: u8, shading: u8) -> str {
     let random = shape == SHAPE_SQUIGGLE
     let body = ""
     if shading == SHADE_SOLID {
         body = "<path d='${shape_d(shape)}' fill='#fff'/>"
     } else if shading == SHADE_STRIPED {
-        // Stripes plus a thin outline: the outline keeps a striped diamond from reading
-        // as an oval at small sizes. The squiggle shifts sideways with height, so its
-        // stripes are fewer, thinner and more widely spaced.
         let n: u64 = if random { 5u64 } else { 6u64 }
         let span: f32 = if random { 0.60 } else { 0.62 }
         let thick: f32 = if random { 4.8 } else { 5.2 }
@@ -102,48 +101,32 @@ pub fn symbol_color(color: u8) -> (u8, u8, u8) {
     }
 }
 
-/// Rasterise the white mask for one shape × shading and return its alpha channel.
-priv fn render_mask(shape: u8, shading: u8) -> Option<Vec<u8>> {
-    let doc = symbol_svg(shape, shading)
-    let bytes = std.bytes.of_str(doc)
-    let surface = (try { svg.render(bytes, SYMBOL_W, SYMBOL_H)? } catch {
-        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => return .None
-    })
-    let count = surface.pixels.len() / 4u64
-    let mask = Vec.with_capacity<u8>(count)
-    for i in 0..count { mask.push(surface.pixels[i * 4u64 + 3u64]) }
-    .Some(mask)
-}
-
-/// Tint an alpha mask into straight RGBA8 pixels for one symbol colour.
-fn tinted_rgba(mask: [u8], r: u8, g: u8, b: u8) -> Vec<u8> {
-    let out = Vec.with_capacity<u8>(mask.len() * 4u64)
-    for i in 0..mask.len() {
-        out.push(r)
-        out.push(g)
-        out.push(b)
-        out.push(mask[i])
-    }
-    out
-}
-
-/// Rasterise and upload all 27 symbol images (shape-major, then shading, then colour)
-/// through the host's image store, returning their raw ids in that order.
+/// Decode the baked masks and upload all 27 symbol images (shape-major, then
+/// shading, then colour) through the host's image store, returning raw ids in that order.
 pub fn upload_symbol_images(host: u64) -> Vec<u32> needs { ui.WindowHost } {
     let ids: Vec<u32> = []
     if host == 0u64 { return ids }
+    let mask_len = SYMBOL_W * SYMBOL_H
+    let masks: Vec<u8> = try {
+        std.enc.base64_decode_vec(std.bytes.of_str(SYMBOL_MASKS_B64), .Standard)?
+    } catch {
+        std.Malformed { .. } => return ids
+    }
+    if masks.len() != mask_len * 9u64 { return ids }
     for shape in 0..3u8 {
         for shading in 0..3u8 {
-            let px: Vec<u8> = render_mask(shape, shading) ?? []
+            let offset = (shape.to_u64() * 3u64 + shading.to_u64()) * mask_len
             for color in 0..3u8 {
-                if px.is_empty() {
-                    ids.push(0u32)
-                } else {
-                    let (r, g, b) = symbol_color(color)
-                    let rgba = tinted_rgba(px, r, g, b)
-                    let raw = ui.WindowHost.image(host, 0u64, rgba, SYMBOL_W, SYMBOL_H)
-                    ids.push(raw.to_u32())
+                let (r, g, b) = symbol_color(color)
+                let rgba = Vec.with_capacity<u8>(mask_len * 4u64)
+                for i in 0..mask_len {
+                    rgba.push(r)
+                    rgba.push(g)
+                    rgba.push(b)
+                    rgba.push(masks[offset + i])
                 }
+                let raw = ui.WindowHost.image(host, 0u64, rgba, SYMBOL_W, SYMBOL_H)
+                ids.push(raw.to_u32())
             }
         }
     }

@@ -52,6 +52,10 @@
 // `a` is the top inset (status bar / display cutout), `b` the bottom inset
 // (navigation bar / gesture area). `setapp.blood_android_event` handles kind 200.
 #define BLOOD_ANDROID_EV_INSETS             200u
+// App-defined wire event: updater status from the Java host shim. `a` = stage
+// (1 downloading, 2 ready, 3 failed) and the text payload is the release tag.
+// `setapp.blood_android_event` handles kind 201.
+#define BLOOD_ANDROID_EV_UPDATE             201u
 
 #ifndef AMOTION_EVENT_FLAG_CANCELED
 #define AMOTION_EVENT_FLAG_CANCELED 0x20
@@ -197,6 +201,11 @@ static BloodAndroidBorrow g_borrows[UI_MAX_WINDOWS];
 static pthread_mutex_t      g_slot_mu = PTHREAD_MUTEX_INITIALIZER;
 static BloodAndroidHostSlot g_host_slots[UI_MAX_WINDOWS];
 static uint32_t             g_host_next_gen = 1u;
+
+// Frame token of the host whose updater is active, so Java's main-thread callback
+// can route a status event back into the Blood app.
+static pthread_mutex_t g_update_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t        g_update_token = 0uLL;
 
 BLOOD_ANDROID_EXPORT void blood_android_set_renderer_ops(const BloodAndroidRendererOps *ops) {
     pthread_mutex_lock(&g_ops_mu);
@@ -1073,6 +1082,116 @@ static bool blood_android_dispatch_insets(BloodAndroidHost *host) {
     (void)blood_android_dispatch_pinned(
         host, BLOOD_ANDROID_EV_INSETS, 0u, top, bottom, blood_android_mono_ns(), NULL, 0, true);
     return true;
+}
+
+// --- Auto-updater bridge (Java UpdateBridge <-> Blood event 201) ---
+
+// Load an app class through the activity's ClassLoader; FindClass from a native
+// thread uses the boot loader and cannot see the APK's own classes.
+static jclass blood_android_app_class(JNIEnv *env, jobject context, const char *name) {
+    jclass cls = NULL;
+    jobject loader = NULL;
+    jstring jname = NULL;
+    jmethodID get_loader = blood_android_jni_method(
+        env, context, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    if (get_loader == NULL) goto done;
+    loader = (*env)->CallObjectMethod(env, context, get_loader);
+    if (blood_android_jni_clear_exception(env) || loader == NULL) goto done;
+    jmethodID load = blood_android_jni_method(
+        env, loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    if (load == NULL) goto done;
+    jname = (*env)->NewStringUTF(env, name);
+    if (blood_android_jni_clear_exception(env) || jname == NULL) goto done;
+    cls = (jclass)(*env)->CallObjectMethod(env, loader, load, jname);
+    if (blood_android_jni_clear_exception(env)) cls = NULL;
+done:
+    blood_android_jni_delete_local(env, jname);
+    blood_android_jni_delete_local(env, loader);
+    return cls;
+}
+
+// Call UpdateBridge.<method>(activity) on the Java main thread.
+static bool blood_android_update_call(ANativeActivity *activity, const char *method_name) {
+    if (activity == NULL || activity->clazz == NULL) return false;
+    bool attached = false;
+    JNIEnv *env = blood_android_jni_env(activity, &attached);
+    if (env == NULL) return false;
+    jclass cls = blood_android_app_class(
+        env, activity->clazz, "io.github.paperbennibot.set.UpdateBridge");
+    bool ok = false;
+    if (cls != NULL) {
+        jmethodID method = (*env)->GetStaticMethodID(
+            env, cls, method_name, "(Landroid/content/Context;)V");
+        if (!blood_android_jni_clear_exception(env) && method != NULL) {
+            (*env)->CallStaticVoidMethod(env, cls, method, activity->clazz);
+            ok = !blood_android_jni_clear_exception(env);
+        }
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    if (attached) {
+        JavaVM *vm = activity->vm;
+        if (vm != NULL) (void)(*vm)->DetachCurrentThread(vm);
+    }
+    return ok;
+}
+
+BLOOD_ANDROID_EXPORT uint64_t blood_android_update_check(uint64_t handle) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    pthread_mutex_lock(&g_update_mu);
+    g_update_token = host->frame_token;
+    pthread_mutex_unlock(&g_update_mu);
+    bool ok = blood_android_update_call(host->activity, "check");
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
+BLOOD_ANDROID_EXPORT uint64_t blood_android_update_install(uint64_t handle) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    bool ok = blood_android_update_call(host->activity, "install");
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
+// Java UpdateBridge.nativeStatus(stage, tag), posted on the Android main thread and
+// forwarded by the exported Blood wrapper of the same JNI symbol.
+BLOOD_ANDROID_EXPORT void blood_android_update_status(
+    uint64_t env_raw, uint64_t tag_raw, int32_t stage) {
+    JNIEnv *env = (JNIEnv *)env_raw;
+    jstring tag = (jstring)tag_raw;
+    pthread_mutex_lock(&g_update_mu);
+    uint64_t token = g_update_token;
+    pthread_mutex_unlock(&g_update_mu);
+    if (token == 0uLL) return;
+    BloodAndroidHost *host = blood_android_host_from_token(token);
+    if (host == NULL || host->destroyed || host->trapped || host->stopped ||
+        host->handle == 0uLL || !host->configured || host->window == NULL) {
+        return;
+    }
+    char tag_buf[64];
+    size_t tag_len = 0;
+    if (env != NULL && tag != NULL) {
+        const char *utf = (*env)->GetStringUTFChars(env, tag, NULL);
+        if (utf != NULL) {
+            tag_len = strlen(utf);
+            if (tag_len > sizeof(tag_buf) - 1u) tag_len = sizeof(tag_buf) - 1u;
+            memcpy(tag_buf, utf, tag_len);
+            (*env)->ReleaseStringUTFChars(env, tag, utf);
+        }
+    }
+    blood_android_pin(host);
+    (void)blood_android_dispatch_pinned(
+        host,
+        BLOOD_ANDROID_EV_UPDATE,
+        0u,
+        (int32_t)stage,
+        0,
+        blood_android_mono_ns(),
+        (const uint8_t *)tag_buf,
+        tag_len,
+        true);
+    (void)blood_android_unpin(host);
 }
 
 static void blood_android_configure_window_pinned(BloodAndroidHost *host, bool force_resize) {

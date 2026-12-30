@@ -307,3 +307,58 @@ test "symbol textures reserve 27 slots and a restored snapshot drops stale image
     assert back.symbol_image(1u8, 1u8, 1u8).is_none()
     assert !st.symbol_image(0u8, 0u8, 0u8).is_none()
 }
+
+test "update banner shows the hint, installs when ready and can be dismissed" {
+    let st = setui.demo_state(15u64, "update")
+    assert st.update_stage == setui.UPDATE_READY
+    assert st.update_tag == "v9.9.9"
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let update = ui.key("root").child("main").child("update")
+    let install = update.child("update_actions").child("install")
+    let dismiss = update.child("update_actions").child("dismiss")
+    let .Some((ix, iy)) = center_of(w, install) else { assert false; return }
+    tap(mut w, mut st, ix, iy)
+    assert st.update_install_requested
+    assert st.update_stage == setui.UPDATE_READY
+    assert !st.update_dismissed
+    // The host clears the request after installing; playing on, dismiss hides the banner.
+    st.update_install_requested = false
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((dx, dy)) = center_of(w, dismiss) else { assert false; return }
+    tap(mut w, mut st, dx, dy)
+    assert st.update_dismissed
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert w.slab.shown.find(update) is .None
+    for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
+}
+
+test "a downloading update has no install button, and a full board still fits with the banner" {
+    let st = setui.State.new(8u64)
+    setui.apply_update(mut st, setui.UPDATE_DOWNLOADING, std.bytes.of_str("v0.4.0"))
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let update = ui.key("root").child("main").child("update")
+    assert center_of(w, update) is .Some(_)
+    assert center_of(w, update.child("update_actions").child("install")) is .None
+    assert center_of(w, update.child("update_actions").child("dismiss")) is .Some(_)
+    let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
+    let .Some((_, ny)) = center_of(w, new_id) else { assert false; return }
+    assert ny < 860.0 - 12.0
+    for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
+}
+
+test "selecting a card animates instead of snapping" {
+    let st = setui.State.new(9u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((x, y)) = card_center(w, 0u64) else { assert false; return }
+    tap(mut w, mut st, x, y)
+    assert st.game.selected.len() == 1u64
+    assert w.wants_frame_now()
+}

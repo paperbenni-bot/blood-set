@@ -1,6 +1,6 @@
 # Set Practice
 
-The card game **Set** for Android (and Linux), written in [Blood](https://github.com/anomalyco/blood) (0.0.26).
+The card game **Set** for Android and Linux, written in [Blood](https://github.com/anomalyco/blood) (0.0.26).
 
 Find three cards on which every attribute — shape, colour, shading and count — is either
 the same on all three cards or different on all three. The app is a practice table: it
@@ -10,10 +10,13 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Linux x86_64 binary](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64)
 · [Releases](https://github.com/paperbenni-bot/blood-set/releases)
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
+· [Web status page (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.1.2. The game rules and UI are covered by 24 host tests (`blood test`), the
-> APK runs on a physical Android phone, and CI builds and publishes both the Android APK
-> and the Linux binary.
+> Status: v0.2.0. The game rules and UI are covered by 30 host tests (`blood test`), CI
+> builds and publishes the Android APK and Linux binary, and deploy the web page. The
+> Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0 updater path
+> (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
+> exercised on a phone here. The Linux updater is tested end to end under Xvfb.
 
 ## Screenshots
 
@@ -28,12 +31,15 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
   <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
   &nbsp;
   <img src="screenshots/game-over.png" width="30%" alt="Game over panel with the final stats">
+  &nbsp;
+  <img src="screenshots/update.png" width="30%" alt="Update banner at the top with an Install button">
 </p>
 
 These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
-layout and drawing code that ships in the Android APK. The `hint`, `picked`, `invalid`
-and `game-over` frames are produced by `--demo <state>` through the same update/pick code.
+layout and drawing code that ships in the Android APK. The `hint`, `picked`, `invalid`,
+`game-over` and `update` frames are produced by `--demo <state>` through the same
+update/pick code.
 
 ## What it does
 
@@ -46,12 +52,24 @@ and `game-over` frames are produced by `--demo <state>` through the same update/
 - **Practice feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
   three extra cards were dealt); hints outline one real set in blue for 2.8 s.
+- **Animations from Blood's `pkg/motion`.** Cards fade/slide in when dealt and pop to
+  1.04× when selected or 0.96× on a mistake; replacement cards keyed by card code pop in;
+  the status line and game-over panel fade/slide in; buttons and the update banner use
+  spring transitions (reduced-motion settings snap geometry as usual).
 - **No dead ends.** A game-over panel shows the final stats and a Play Again button.
 - **Safe areas on notched phones.** The Android host reports the status bar, display
   cutout and navigation bar insets to the app, which pads the header and footer so the
   title stays clear of a camera notch (and the buttons stay above the gesture bar).
 - **Survives rotation and process death.** The game is serialised to JSON for Android's
   instance-state snapshot and restored on open.
+- **Auto-updater.** A small hint appears at the top when a newer GitHub release exists;
+  the update downloads in the background and its **Install** button installs it:
+  - **Linux:** the new `set-practice-linux-x86_64` is written over the running executable
+    (atomic rename, mode 0755) and the app restarts itself.
+  - **Android:** the signed `set-practice.apk` is downloaded into the app cache and handed
+    to `PackageInstaller`; first use asks for Android's "install unknown apps" permission
+    and then shows the system install dialog.
+  - **Web:** no updater (the page is static).
 
 ## Install
 
@@ -65,8 +83,10 @@ adb install -r set-practice.apk
 adb shell am start -n io.github.paperbennibot.set/android.app.NativeActivity
 ```
 
-No special permissions are requested; the app has no Java/Kotlin code
-(`android:hasCode="false"`) and only loads its own native library.
+The app requests `INTERNET` (release check/download) and `REQUEST_INSTALL_PACKAGES`
+(installing an update). The game is a `NativeActivity` plus one native library; the only
+Java code is the small updater shim (`UpdateBridge`/`UpdateReceiver`) compiled into
+`classes.dex` to talk to `HttpURLConnection`, `org.json` and `PackageInstaller`.
 
 **Linux x86_64.** `set-practice-linux-x86_64` is a single self-contained executable
 (wgpu-native and the Blood runtime are linked in; it needs a Vulkan driver and the usual
@@ -78,63 +98,108 @@ chmod +x set-practice-linux-x86_64
 ./set-practice-linux-x86_64 --headless-render out.png --frames 2
 ```
 
+The Linux updater writes its status/download to `$XDG_CACHE_HOME/set-practice` (usually
+`~/.cache/set-practice`). Installing over a system-wide binary needs write permission;
+otherwise the banner reports that the update failed. `SET_PRACTICE_UPDATE_API` can point
+the checker at a mirror or local test server.
+
+## Web: what is possible in Blood today
+
+The browser page at [paperbenni-bot.github.io/blood-set](https://paperbenni-bot.github.io/blood-set/)
+is built from this repo by the `web` CI job.
+
+**The browser frontend is missing, by design, because Blood 0.0.26 cannot do it yet.**
+Blood compiles to WebAssembly, but it has no native browser host: no DOM, canvas, input
+or WebGPU bindings in Blood itself. Drawing and touching the game would require a
+JavaScript/DOM host, and this project deliberately ships **no JS/DOM frontend**. So the
+board, touch input and rendering are not available on the web until Blood gains a native
+browser backend; the page says so plainly.
+
+What does run there is the shared **Blood game logic** — the same `setgame` rules source
+as the Android and Linux builds — compiled to a 32 KB `set-practice.wasm`
+(`web/main.blood`, headless ABI: `start` self-check, `new_game`, `close_game`, `restart`,
+`board`, `selected`, `pick`, `hint`, `stats`). The only script on the page is
+`web/static/start.js` (~20 lines), the minimal shell that loads the wasm module, runs its
+initializers, calls `start()` and updates the status text. There are no vendored JS UI
+libraries, no DOM game elements and no JS game logic. When Blood can draw and route input
+on the web, this `set_core` UI can be wired to a real Blood browser host.
+
 ## How it is built
 
 ```
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
   game_tests.blood       11 unit tests (rules, deck, random play-out, restarts)
-  symbols.blood          diamonds, ovals and squiggles as SVG documents, rasterised
-                         with pkg/svg and uploaded as 27 small textures
-  ui_app.blood           State, Msg, update and the whole screen in pkg/ui
-  ui_tests.blood         13 headless UI tests (real scene, fake shell + text)
+  state.blood            State, Msg, update, snapshot/restore, updater state, demo states
+  theme.blood            colours, fonts and text styles
+  layout.blood           grid fitting, clock text, status text/token, banner visibility
+  view.blood             header, stats, cards, board, footer, update banner, game over
+  symbols.blood          SVG symbol definitions + decode baked masks into 27 GPU textures
+  symbol_masks.blood     generated by tools/masks: 9 base64 alpha masks (no runtime SVG)
+  updater.blood          pure release-tag parsing and version comparison
+  ui_tests.blood         16 headless UI tests (real scene, fake shell + text)
+  updater_tests.blood    3 updater/version tests
+tools/masks/             build-time generator: SVG docs -> pkg/svg -> base64 masks
+web/                     set_web — shared game rules compiled to wasm32-unknown-unknown
+  main.blood             headless wasm ABI + start() self-check
+  static/index.html      page that declares the missing browser frontend
+  static/start.js        the only script: minimal shell to start the wasm module
 app/                     set_android — the Android NativeActivity package
-  main.blood             the four AndroidApp.h exports on top of ui.android.Surface
+  main.blood             AndroidApp.h exports + updater check/install hooks on top of ui.android
   package.blood          ffi link: Blood ui deps + the C23 host sources
-  AndroidManifest.xml, res/   zero-Java manifest and adaptive icon
+  AndroidManifest.xml, res/   manifest (permissions, receiver) and adaptive icon
   android/               AndroidApp.h + host/ from Blood 0.0.26 (MIT), locally patched
-                         to dispatch safe-area insets; see BLOOD-LICENSE
+                         (safe-area insets + updater bridge); see HOST_PATCH.md
+  android/java/          small Java updater shim (GitHub check/download + PackageInstaller)
   ui_host_abi.h etc.     Blood ui host headers (MIT)
-linux/                   set_linux — native desktop window around the same setui screen
-scripts/build-apk.sh     Blood cdylib -> aapt2 -> zipalign -> apksigner
+linux/                   set_linux — native desktop window + background auto-updater
+  main.blood             window loop, 500 ms tick, background update task, install/restart
+  updater.blood          GitHub release check, asset download, atomic replace, respawn
+scripts/build-apk.sh     Blood cdylib + javac/d8 -> aapt2 -> zipalign -> apksigner
+scripts/build-web.sh     Blood wasm cdylib + static shell -> dist/web/
+scripts/gen-symbol-masks.sh   regenerate core/symbol_masks.blood (needs pkg/svg)
 scripts/linux-clang      BLOOD_CC wrapper that enables the wgpu-native renderer
 screenshots/             offscreen renders of the game states (see above)
-.github/workflows/android.yml   CI: test, build APK + Linux binary, publish releases
+.github/workflows/android.yml   CI: test, build APK + Linux + web, publish releases, deploy Pages
 ```
 
-There is no Gradle, no Java and no Kotlin: `android:hasCode="false"` starts
-`android.app.NativeActivity`, which loads one `arm64-v8a` shared library built by Blood.
-The Linux build is a thin `ui.run("Set Practice", 411, 860, state, setui.draw, setui.on)`
-around the same `draw`/`on` functions.
-
 - **Blood side (`set_core`).** The whole UI is a `draw(State, ui.View<Msg>)` function and
-  an `on(State, Msg, ui.Cmds<Msg>)` update function. Layout uses `pkg/ui` boxes, styles,
-  gradients and shadows.
-- **How symbols are drawn.** The `ui` canvas has no "fill this path" primitive (it draws
-  anti-aliased strokes and un-antialiased triangles), so symbols do not use it: each
-  shape × shading is a real SVG document (solid = one filled `<path>`, open = stroked
-  `<path>`, striped = outline `<path>` plus `<line>`s inside). At startup `pkg/svg`
-  rasterises 9 white masks with analytic anti-aliasing; they are tinted into the three
-  symbol colours and uploaded once as 27 RGBA textures (160×100) through the host image
-  store. Each symbol is then a single `v.image` quad — true filled shapes, no scanline
-  tricks, and 24 image quads instead of ~1000 stroke instances on a busy board.
+  an `on(State, Msg, ui.Cmds<Msg>)` update function, split into state, theme, layout and
+  view modules. Layout uses `pkg/ui` boxes, styles, gradients, shadows and `pkg/motion`
+  springs.
+- **Symbols without runtime SVG.** Each shape × shading is a real SVG document (solid =
+  one filled `<path>`, open = stroked `<path>`, striped = outline `<path>` plus `<line>`s
+  inside). `tools/masks` rasterises the 9 white masks once at build time with `pkg/svg`
+  and writes the alpha channels as base64 constants into `core/symbol_masks.blood`.
+  At startup the app only base64-decodes those masks, tints them into the three symbol
+  colours and uploads 27 RGBA textures (160×100) through the host image store. Each
+  symbol is a single `v.image` quad; the runtime no longer carries the SVG/XPath
+  rasteriser. A native Linux `--headless-render` startup dropped from ~0.45 s to ~0.28 s
+  (current binary includes the HTTP/TLS updater, still ~0.30 s).
 - **Android side (`set_android`).** `ui.android.Surface` turns the scene into draw lists;
   Blood's C23 host in `app/android/host/` runs the `ANativeActivity` loop, renders with
   Vulkan 1.1 (SwiftShader on the emulator, any Android GPU on a phone) and shapes text
   through Android's `Paint`/`Typeface` over JNI. The host calls four Blood exports:
   `blood_android_open`, `blood_android_event`, `blood_android_snapshot` and
   `blood_android_close`. State lives in a `std.hot` box keyed by the returned handle.
-  The vendored `native_activity.c` adds one local patch over Blood 0.0.26: after window
-  configuration (and on focus/content-rect changes) it reads
-  `WindowInsets` + `DisplayCutout` over JNI and sends the top/bottom safe-area insets to
-  Blood as event kind 200, which updates the padding in `setui.State`.
+  The vendored `native_activity.c` carries local patches over Blood 0.0.26: safe-area
+  insets (`WindowInsets` + `DisplayCutout` over JNI, event kind 200) and the updater
+  bridge (event kind 201 plus JNI calls into `UpdateBridge`, with one exported Blood JNI
+  wrapper so the symbol survives the cdylib export allowlist).
+- **Updaters.** Shared banner state, messages (`DismissUpdate`, `InstallUpdate`) and UI
+  live in `set_core`. Linux runs the checker/downloader in a background task
+  (`pkg/http`+TLS over a `fork` inside a `scope`), polls a small status file on ticks and
+  performs install/restart from Blood. Android lets the Java shim do the network and
+  PackageInstaller work and reports stages back through event 201; the game remains
+  entirely in Blood.
 
 ## Native Linux preview
 
 The Linux build exists so the UI can be run, screenshotted and iterated on without a
-phone. Requirements: Clang 19, a Vulkan driver, `libharfbuzz-dev` and the other `ui`
-Linux development packages (Wayland, XCB, xkbcommon, FreeType, Fontconfig), and the
-wgpu-native v29 **static** archive under `/usr/local`:
+phone, and it is a supported target with its own updater. Requirements: Clang 19, a Vulkan
+driver, `libharfbuzz-dev` and the other `ui` Linux development packages (Wayland, XCB,
+xkbcommon, FreeType, Fontconfig), and the wgpu-native v29 **static** archive under
+`/usr/local`:
 
 ```sh
 sudo apt-get install -y clang-19 libharfbuzz-dev libfreetype-dev libfontconfig1-dev \
@@ -151,10 +216,27 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ./build/set-linux --demo hint --headless-render hint.png --frames 2
 ```
 
-`--demo` accepts `fresh` (default), `picked`, `invalid`, `hint` and `over`. Install only
-the static archive (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links
-`-lwgpu_native`, so a shared library beside the archive would be preferred and the
-binary would then need it at run time.
+`--demo` accepts `fresh` (default), `picked`, `invalid`, `hint`, `over` and `update`.
+Headless renders skip the updater and are deterministic. Install only the static archive
+(no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
+shared library beside the archive would be preferred and the binary would then need it at
+run time.
+
+## Web build
+
+Needs Blood 0.0.26 and LLVM 19's `wasm-ld` (`apt-get install lld-19`; or set
+`BLOOD_WASM_LD`):
+
+```sh
+./scripts/build-web.sh
+# -> dist/web/{index.html,start.js,set-practice.wasm}
+python3 -m http.server --directory dist/web 8000
+```
+
+`scripts/build-web.sh` runs `blood build set_web --cdylib --target wasm32-unknown-unknown`
+and copies the static shell. The wasm module has no imports; `start()` runs a deterministic
+rules self-check in Wasm, and the game-logic exports are documented at the top of
+`web/main.blood`.
 
 ## CI and releases
 
@@ -163,26 +245,32 @@ binary would then need it at run time.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (24 tests); builds `libset.so` and packages the APK with `scripts/build-apk.sh`;
-  uploads the `set-practice-apk` artifact.
+  (30 tests); builds `libset.so` + the Java updater shim and packages the APK with
+  `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
   `set-practice-linux-x86_64`; checks it has no `libwgpu_native.so` dependency and
   smoke-tests it with an offscreen render; uploads the `set-practice-linux` artifact.
-- **`publish` job:** on pushes to `main` or `v*` tags it attaches both artifacts to a
-  release.
+- **`web` job:** installs `lld-19` and Blood 0.0.26, builds the wasm module with
+  `scripts/build-web.sh`, smoke-tests the self-check/ABI with Node, and on `main` uploads
+  `dist/web` as the GitHub Pages artifact.
+- **`deploy-pages` job:** on pushes to `main`, deploys that artifact to GitHub Pages
+  (`https://paperbenni-bot.github.io/blood-set/`; Pages uses the workflow build type).
+- **`publish` job:** on pushes to `main` or `v*` tags it attaches both native artifacts to
+  a release.
 
 Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.1.2`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.2.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
 a JKS/PKCS12 keystore with alias `release`) and `ANDROID_KEYSTORE_PASSWORD` when they are
-set, so release updates share one signing key. Without them it falls back to a throwaway
-debug key generated per build.
+set, so release updates share one signing key (required for the Android updater to be able
+to install an update over the current app). Without them it falls back to a throwaway debug
+key generated per build.
 
 ## Build from source
 
@@ -191,7 +279,7 @@ Android prerequisites:
 - Blood **0.0.26** on `PATH` (`blood --version`); the release archive includes `std-store`
 - Android SDK with `platforms;android-34` and `build-tools;35.0.0` (`ANDROID_HOME`)
 - Android NDK r27 or newer (`ANDROID_NDK_HOME`)
-- a JDK (`keytool`) and `zip`
+- a JDK with `javac` and `keytool`, and `zip`
 
 ```sh
 export ANDROID_HOME="$HOME/Android/Sdk"
@@ -201,15 +289,16 @@ export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.2.12479018"
 ```
 
 The script cross-compiles the cdylib with
-`blood build setapp.main --release --emit cdylib --target android-arm64`, then packages
-and signs the APK with `aapt2`, `zipalign -P 16` and `apksigner`. It points `BLOOD_CC` at
-the NDK's `aarch64-linux-android28-clang` so the C23 host is compiled with the NDK
-sysroot. Set `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` to sign with your own key.
+`blood build setapp.main --release --emit cdylib --target android-arm64`, compiles the two
+updater Java classes with `javac` and `d8` into `classes.dex`, then packages and signs the
+APK with `aapt2`, `zipalign -P 16` and `apksigner`. It points `BLOOD_CC` at the NDK's
+`aarch64-linux-android28-clang` so the C23 host is compiled with the NDK sysroot. Set
+`SIGNING_KEYSTORE` and `SIGNING_PASSWORD` to sign with your own key.
 
 ## Tests
 
 ```sh
-blood test     # 24 tests, all on the host, no Android tools or GPU needed
+blood test     # 30 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -220,46 +309,75 @@ moves. `core/ui_tests.blood` drives the real `ui.Scene` with `ui.FakeShell` and
 `ui.OutlineText`: it lays out a phone-sized frame, taps cards and buttons by their
 presented coordinates, advances timers, plays a game to the end, restarts from the
 game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
-SVGs, and round-trips the snapshot (clearing runtime image ids).
+SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
+(`wants_frame_now()`), and round-trips the snapshot (clearing runtime image ids/updater
+state). `core/updater_tests.blood` covers release-tag parsing, version comparison and
+updater report transitions.
 
-## Blood on Android: how viable is it?
+The Linux updater was also exercised manually end to end: a local test server advertised
+a newer release, the app downloaded the fake asset in the background, the banner appeared,
+clicking **Install** replaced the executable atomically, the old process quit and the new
+one launched.
+
+## Blood 0.0.26 notes
 
 Short version: for a small app like this it works, and once the pieces are in place it
-is quick — the whole APK rebuilds in about 2 seconds warm, the app is a single 1.3 MB
-native library, and the same UI code renders natively on Linux for previews and tests.
-The road there has a few potholes worth knowing about.
+is quick — the whole APK rebuilds in a few seconds warm, the app is one ~1.5 MB native
+library, and the same UI code renders natively on Linux for previews and tests. The road
+there has a few potholes worth knowing about.
 
 **What worked well**
 
 - `pkg/ui` is a real retained UI kit: flex-like layout, styles, text measurement, touch
   routing, timers, animations, accessibility. The same `draw`/`on` code runs in headless
   tests (`ui.FakeShell` + `ui.OutlineText`) in milliseconds and in a native Linux
-  wgpu window via `ui.run` — no changes to `core/` were needed to go cross-platform.
+  wgpu window — no changes to `core/` were needed to go cross-platform.
+- `pkg/motion` springs drive card selection/error pops, replacement-card entrances, the
+  status line and the game-over panel/banner; tests can assert that a pick requests an
+  animation frame.
 - Cross-compiling to `android-arm64` is a single flag; the compiler found the NDK through
   `ANDROID_NDK_HOME` and produced a proper 16 KiB-aligned ELF with `SONAME` and only
   `libc.so`/`libm.so`/`libdl.so` as dependencies.
 - `ui.android` (surface driver) + the C23 host + Vulkan renderer are complete enough for
-  a production-shaped app: zero Java, hardware text shaping through Android's fonts,
-  IME/Back handling and instance-state snapshots.
+  a production-shaped app: zero-Java game UI, hardware text shaping through Android's
+  fonts, IME/Back handling and instance-state snapshots.
 - `std.hot.box_new` / `try_with_box_mut` / `try_box_drop` are a clean pattern for C-ABI
   handles; `@derive(std.Json)` handled the snapshot with no extra code.
-- The compiler diagnostics, `blood check`, `blood lint` and native tests were solid.
+- `pkg/svg` works well as a *build-time* rasteriser (`tools/masks`); moving it out of the
+  app removed the SVG/XPath dependency from the runtime and cut Linux startup time.
+- `pkg/http` + TLS (Blood's pre-alpha pure-Blood HTTP client) fetched the GitHub API and
+  followed the release-asset redirect; Linux gets a self-contained updater with no curl
+  dependency. It adds ~1.6 MB to the binary and the package carries an upstream
+  pre-alpha/unaudited warning.
+- `std.tasks` scopes/`fork`, `ui.Cmds.quit`, `std.os.replace_file_bytes_with_mode` and
+  `std.sys.spawn_io(...).detach()` covered the whole Linux check/download/replace/restart
+  flow in Blood.
 
 **Rough edges we hit**
 
+- **No browser host in Blood.** `ui.web` is a Blood surface adapter plus ~120 KB of
+  JavaScript renderer/DOM host; there is no native Blood browser drawing/input layer.
+  Without a JS/DOM frontend, web rendering is simply not possible in 0.0.26, so this repo
+  ships only a headless wasm rules module and a minimal JS shell and says so on the page.
+- **`pkg/http` at 0.0.26 needs redirect handling and a large body cap.** `ClientFetch` is
+  single-hop, so the updater uses `execute_with_redirects`; the default 8 MiB response cap
+  is smaller than the ~8.8 MB Linux binary, so the asset request raises it explicitly.
+- **`/proc/self/exe` after an update.** Once the running executable is atomically replaced,
+  `std.os.self_path()` resolves to `<path> (deleted)`, so the Linux app resolves its path
+  at startup and keeps it for the post-install restart.
 - **`BLOOD_CC` overrides NDK discovery.** A shell exported `BLOOD_CC=clang-19` made Blood
   compile the Android C sources with the host clang and fail with a host-header error
   instead of falling back to the NDK. The build script points `BLOOD_CC` at the NDK's
   `aarch64-linux-android28-clang` explicitly.
-- **No public "post a message/timer to the scene" API.** The 500 ms clock tick has to be
-  seeded from outside `on()`, where no `ui.Cmds` exists. We push one `ui.engine.Later`
-  onto `surface.inner.window.later` at the first `EV_RESIZE` and re-arm from `on()` with
-  `cmds.after`. It relies on fields being public today.
 - **The host is copied and locally patched.** Six C files and five headers from Blood's
   `pkg/ui` must be vendored into the app (the `ui.android` README lists them), and there
   is no APK command in the toolchain — `scripts/build-apk.sh` fills that gap. The vendored
   host ignores safe-area insets upstream (issue #8440), so this repo patches
-  `native_activity.c` to dispatch them (event kind 200).
+  `native_activity.c` to dispatch them (event kind 200) and adds the updater bridge
+  (event kind 201; see `app/android/HOST_PATCH.md`).
+- **cdylib export allowlist.** A JNI function defined only in the C host is hidden by
+  Blood's exact ELF version script; the updater's `nativeStatus` goes through a tiny
+  `@export("Java_...")` Blood wrapper so it stays in the export list.
 - **Linux `ui` native build needs extra setup.** The `ui` package refuses C includes
   outside an external package's root, so the wgpu-native headers must sit in
   `/usr/local/include` (a system header root) and only the static archive should be in
@@ -268,13 +386,12 @@ The road there has a few potholes worth knowing about.
   wrapper sets `UI_LINUX_HAS_WGPU=1`.
 - **Android target is `arm64` only (API 28+).** No `x86_64`, no `staticlib`; tracked
   upstream as blood#335 (`android-x64`). Running an `arm64` system image under TCG on an
-  x86_64 host without KVM did not boot reliably, so the first device run was on a real
-  phone (which worked on the first try).
+  x86_64 host without KVM did not boot reliably, so device runs happen on a real phone.
 - **No filled-path drawing on the `ui` canvas.** `v.canvas` only draws anti-aliased
   strokes and flat triangles, so solid fills need either jagged triangles or a raster
-  image. `pkg/svg` + the host image store solve it cleanly, but the app has to upload
-  its own textures (Android supplies the host handle in `blood_android_event`; the
-  Linux entry point opens a `Window` itself to get one).
+  image. `pkg/svg` at build time + the host image store solve it cleanly, but the app has
+  to upload its own textures (Android supplies the host handle in `blood_android_event`;
+  the Linux entry point opens a `Window` itself to get one).
 - **Few complete examples.** The `ui.android` docs and the 1,400-line test file are the
   main reference for the four export signatures; the API is discoverable from source, but
   there is no minimal end-to-end Android sample in the Blood repository.
@@ -285,6 +402,9 @@ The game and app code in this repository are MIT licensed (see `LICENSE`).
 `app/android/host/`, `app/android/AndroidApp.h` and the `ui_host_abi*.h`, `ui_clips.h`,
 `ui_icons.h` and `mac/ui_types.h` headers are from [anomalyco/blood](https://github.com/anomalyco/blood)
 under the MIT licence (see `app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
-carries a small local patch for safe-area insets. The app is built with Blood's `ui`,
-`ui.tokens`, `ui.android` and `motion` packages, fetched at tag `v0.0.26` (pinned in
+carries small local patches for safe-area insets and the auto-updater bridge (documented in
+`app/android/HOST_PATCH.md`). The web page shell (`web/static/`) and the Android updater
+Java shim (`app/android/java/`) are original code in this repo under the same MIT licence.
+The app is built with Blood's `ui`, `ui.tokens`, `ui.android`, `motion`, `svg` (build-time
+mask generator) and `http` (Linux updater) packages, fetched at tag `v0.0.26` (pinned in
 `package.lock`).
