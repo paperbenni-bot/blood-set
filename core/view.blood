@@ -672,7 +672,8 @@ fn attribution_tile(mut v: ui.View<Msg>, s: State, index: u64, cols: u64, rows: 
         pad: ui.Insets.all(10.0)
     }) { mut v =>
         v.on_click(Msg.AwardSet(index))
-        v.text("kicker", "WHO FOUND IT?", kicker_st)
+        let kicker_text = if s.attribution_mistake { "WHO PICKED IT?" } else { "WHO FOUND IT?" }
+        v.text("kicker", kicker_text, kicker_st)
         v.text_box("name", p.name, .Fill, .Hug, name_st)
         v.text("score", "${p.sets} sets", score_st)
     }

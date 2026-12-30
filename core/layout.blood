@@ -104,10 +104,16 @@ pub fn status_text(s: State) -> str {
         }
         return "Which card completes the set?"
     }
-    if s.error { return "Not a set — pick again" }
     if s.mode == MODE_MULTI && s.attribution_pending {
+        if s.attribution_mistake { return "Wrong set — who picked it?" }
         return "Set found — who was it?"
     }
+    if s.mode == MODE_MULTI && s.error {
+        let who = finder_name(s)
+        if who.len() > 0u64 { return "Wrong set — −1 for $who" }
+        return "Not a set — pick again"
+    }
+    if s.error { return "Not a set — pick again" }
     if s.mode == MODE_MULTI {
         let who = finder_name(s)
         if s.flash == FLASH_SET {
@@ -166,8 +172,10 @@ pub fn status_token(s: State) -> u64 {
         s.game.selected.len() % 4u64
     }
     let attrib_bit = if s.attribution_pending { 1u64 } else { 0u64 }
+    let mistake_bit = if s.attribution_mistake { 1u64 } else { 0u64 }
     kind * 32768u64 + (s.mode % 4u64) * 8192u64 + (s.hint_stage % 4u64) * 2048u64
-        + attrib_bit * 256u64 + picked * 64u64 + (s.game_no % 8u64) * 4u64 + (s.hint_no % 4u64)
+        + mistake_bit * 512u64 + attrib_bit * 256u64 + picked * 64u64
+        + (s.game_no % 8u64) * 4u64 + (s.hint_no % 4u64)
 }
 
 /// Whether the update banner takes a row at the top of the current screen.

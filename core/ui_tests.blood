@@ -642,7 +642,7 @@ test "multiplayer setup creates the player list and starts a shared game" {
     tap(mut w, mut st, sx, sy)
     assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_MULTI
     assert st.game.board.len() >= 12u64
-    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let p0 = ui.key("root").child("main").child("players").child("p0")
     assert center_of(w, p0) is .Some(_)
@@ -669,7 +669,7 @@ test "multiplayer asks who found the set and awards the point" {
     }
     assert st.attribution_pending
     assert st.game.sets == 1u64
-    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
     assert setui.status_text(st) == "Set found — who was it?"
     // The whole screen is split into huge player zones; a tap on a corner of a
     // zone (not its label) still picks that player.
@@ -683,7 +683,7 @@ test "multiplayer asks who found the set and awards the point" {
     assert zr.w > 350.0 && zr.h > 400.0
     tap(mut w, mut st, zr.x + 12.0, zr.y + 12.0)
     assert !st.attribution_pending
-    assert st.players[0].sets == 1u64 && st.players[1].sets == 0u64
+    assert st.players[0].sets == 1i64 && st.players[1].sets == 0i64
     assert st.last_finder == 0i64
     assert st.flash == setui.FLASH_SET || st.flash == setui.FLASH_DEAL
     assert setui.status_text(st).contains("Alice")
@@ -774,13 +774,13 @@ test "multiplayer plays to the end, attributes every set and Play Again resets s
         let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     }
     assert st.game.phase == setgame.Phase.Finished
-    assert st.players[0].sets + st.players[1].sets == st.game.sets
+    assert st.players[0].sets + st.players[1].sets == st.game.sets.to_i64()
     assert st.game.sets >= 20u64
     assert center_of(w, ui.key("root").child("over").child("panel").child("again")) is .Some(_)
     let .Some((ax, ay)) = center_of(w, ui.key("root").child("over").child("panel").child("again")) else { assert false; return }
     tap(mut w, mut st, ax, ay)
     assert st.game.phase == setgame.Phase.Playing
-    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
     assert st.players[0].name == "Alice" && st.players[1].name == "Bob"
 }
 
@@ -793,4 +793,68 @@ test "IME bridge player-name updates apply UTF-8 bytes" {
     assert st.players[0].name == "Zoë"
     setui.set_player_name(mut st, 9999u64, std.bytes.of_str("Nobody"))
     assert st.players[1].name == "Player 2"
+}
+
+test "multiplayer wrong triple asks who picked it and subtracts a point" {
+    let st = setui.State.new(99u64)
+    st.open_setup()
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let n = st.game.board.len()
+    let (x, y, z) = (0u64, 1u64, 2u64)
+    let found = false
+    for a in 0..n {
+        for b in a + 1..n {
+            for c in b + 1..n {
+                if !found && !setgame.forms_set(st.game.board[a], st.game.board[b], st.game.board[c]) {
+                    x = a; y = b; z = c; found = true
+                }
+            }
+        }
+    }
+    assert found
+    for idx in [x, y, z] {
+        let .Some((cx, cy)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, cx, cy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.error && st.attribution_pending && st.attribution_mistake
+    assert st.game.mistakes == 1u64
+    assert st.game.selected.len() == 3u64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
+    assert setui.status_text(st) == "Wrong set — who picked it?"
+    // Full-screen zones ask who picked the wrong triple.
+    let zone = ui.key("root").child("who").index(1u64).child("who_1")
+    let .Some(zone_row) = w.slab.shown.find(zone) else { assert false; return }
+    let zr = w.slab.shown.presented[zone_row]
+    assert zr.w > 350.0 && zr.h > 400.0
+    tap(mut w, mut st, zr.x + 12.0, zr.y + 12.0)
+    assert !st.attribution_pending && !st.attribution_mistake
+    assert st.players[0].sets == 0i64 && st.players[1].sets == -1i64
+    assert st.last_finder == 1i64
+    assert st.error && st.game.selected.len() == 3u64
+    assert setui.status_text(st).contains("−1") && setui.status_text(st).contains("Bob")
+    // The error clears after its delay and drops the selection.
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert !st.error && st.game.selected.is_empty()
+    assert st.players[1].sets == -1i64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    // A later correct set brings the score back up from -1 to 0.
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    for idx in [i, j, k] {
+        let .Some((cx, cy)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, cx, cy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.attribution_pending && !st.attribution_mistake
+    let .Some((wx, wy)) = center_of(w, zone) else { assert false; return }
+    tap(mut w, mut st, wx, wy)
+    assert st.players[1].sets == 0i64
+    assert st.players[0].sets == 0i64
 }

@@ -6,7 +6,7 @@
 ///
 /// Without arguments the window opens on the home menu. `--demo` plays the game into a
 /// named state through `setui.demo_state` so screenshots can be rendered without a device
-/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `setup`, `multi`, `who`, `third`, `third_hint`, `confirm`).
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `setup`, `multi`, `who`, `who_wrong`, `third`, `third_hint`, `confirm`).
 /// In interactive mode a background task checks GitHub for a newer release, downloads it,
 /// and the update banner installs it (replace binary + restart); headless renders skip it.
 namespace set_linux

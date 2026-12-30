@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.6.0"
+pub const APP_VERSION: str = "0.7.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -74,7 +74,8 @@ pub enum Msg {
 pub struct Player {
     pub id: u64 = 0u64
     pub name: str = ""
-    pub sets: u64 = 0u64
+    /// Signed score: +1 for a found set, -1 for a wrong triple (can go negative).
+    pub sets: i64 = 0i64
 }
 
 @derive(std.Json)
@@ -102,8 +103,10 @@ pub struct State {
     /// Local multiplayer roster (created on the setup screen; scores reset per game).
     pub players: Vec<Player> = []
     pub next_player_id: u64 = 1u64
-    /// After a multiplayer set is found: wait for the finder to tap their name.
+    /// After a multiplayer set or wrong triple: wait for the player to tap their name.
     pub attribution_pending: bool = false
+    /// True while the pending attribution is for a wrong triple (subtract a point).
+    pub attribution_mistake: bool = false
     pub pending_flash: u64 = FLASH_SET
     pub last_finder: i64 = -1
     /// Full-game progressive hint level: 0 off, 1 one card, 2 two cards, 3 all three.
@@ -188,7 +191,7 @@ fn ensure_players(mut s: State) {
     while s.players.len() < 2u64 {
         let id = s.next_player_id
         s.next_player_id += 1u64
-        s.players.push(Player { id, name: "Player $id", sets: 0u64 })
+        s.players.push(Player { id, name: "Player $id", sets: 0i64 })
     }
 }
 
@@ -198,6 +201,7 @@ pub fn State.open_setup(mut s: State) {
     s.screen = SCREEN_SETUP
     s.confirm = CONFIRM_NONE
     s.attribution_pending = false
+    s.attribution_mistake = false
     ensure_players(mut s)
 }
 
@@ -230,10 +234,11 @@ fn reset(mut s: State, seed: u64) {
     s.eliminated_mask = 0u64
     s.chosen_wrong = -1
     s.attribution_pending = false
+    s.attribution_mistake = false
     s.pending_flash = FLASH_SET
     s.last_finder = -1
     if s.mode == MODE_MULTI {
-        for i in 0..s.players.len() { s.players[i].sets = 0u64 }
+        for i in 0..s.players.len() { s.players[i].sets = 0i64 }
     }
     s.error_no += 1u64
     s.flash_no += 1u64
@@ -331,6 +336,7 @@ fn leave_home(mut s: State) {
     s.flash = FLASH_NONE
     s.chosen_wrong = -1
     s.attribution_pending = false
+    s.attribution_mistake = false
 }
 
 /// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
@@ -383,7 +389,14 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 .Invalid => {
                     s.error = true
                     s.error_no += 1u64
-                    cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                    if s.mode == MODE_MULTI {
+                        s.flash = FLASH_NONE
+                        s.flash_no += 1u64
+                        s.attribution_pending = true
+                        s.attribution_mistake = true
+                    } else {
+                        cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                    }
                 }
                 .Selected | .Deselected | .Ignored => {}
             }
@@ -463,7 +476,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.screen == SCREEN_SETUP && s.players.len() < MAX_PLAYERS {
                 let id = s.next_player_id
                 s.next_player_id += 1u64
-                s.players.push(Player { id, name: "Player $id", sets: 0u64 })
+                s.players.push(Player { id, name: "Player $id", sets: 0i64 })
             }
         }
         .RemovePlayer(id) => {
@@ -479,12 +492,21 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .AwardSet(index) => {
             if s.screen == SCREEN_GAME && s.mode == MODE_MULTI && s.attribution_pending
                 && index < s.players.len() {
-                s.players[index].sets += 1u64
-                s.last_finder = index.to_i64()
-                s.attribution_pending = false
-                s.flash = s.pending_flash
-                s.flash_no += 1u64
-                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                if s.attribution_mistake {
+                    s.players[index].sets -= 1i64
+                    s.last_finder = index.to_i64()
+                    s.attribution_pending = false
+                    s.attribution_mistake = false
+                    cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                } else {
+                    s.players[index].sets += 1i64
+                    s.last_finder = index.to_i64()
+                    s.attribution_pending = false
+                    s.attribution_mistake = false
+                    s.flash = s.pending_flash
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
             }
         }
         .Hint => {
@@ -610,7 +632,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
         }
         return s
     }
-    if name == "setup" || name == "multi" || name == "who" {
+    if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" {
         let s = State.new(seed)
         s.open_setup()
         s.players[0].name = "Alice"
@@ -619,13 +641,30 @@ pub fn demo_state(seed: u64, name: str) -> State {
             let cmds = ui.Cmds.new<Msg>()
             let _ = on(mut s, .StartMultiGame, move cmds)
             if name == "multi" {
-                s.players[0].sets = 2u64
-                s.players[1].sets = 1u64
+                s.players[0].sets = 2i64
+                s.players[1].sets = 1i64
                 s.game.sets = 3u64
                 s.last_finder = 0i64
             } else if name == "who" {
                 let .Some((i, j, k)) = s.game.find_set() else { return s }
                 for idx in [i, j, k] {
+                    let click = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .Pick(idx), move click)
+                }
+            } else if name == "who_wrong" {
+                let n = s.game.board.len()
+                let (x, y, z) = (0u64, 1u64, 2u64)
+                let found = false
+                for i in 0..n {
+                    for j in i + 1..n {
+                        for k in j + 1..n {
+                            if !found && !setgame.forms_set(s.game.board[i], s.game.board[j], s.game.board[k]) {
+                                x = i; y = j; z = k; found = true
+                            }
+                        }
+                    }
+                }
+                for idx in [x, y, z] {
                     let click = ui.Cmds.new<Msg>()
                     let _ = on(mut s, .Pick(idx), move click)
                 }
