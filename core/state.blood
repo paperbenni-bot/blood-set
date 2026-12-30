@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.12.0"
+pub const APP_VERSION: str = "0.12.1"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 

@@ -1,6 +1,6 @@
 # Set
 
-The card game **Set** for Android and Linux, written in [Blood](https://github.com/anomalyco/blood) (0.0.26).
+The card game **Set** for Android and Linux, written in [Blood](https://github.com/anomalyco/blood) (0.0.28).
 
 Find three cards on which every attribute — shape, colour, shading and count — is either
 the same on all three cards or different on all three. This is the full card game: pick a
@@ -13,7 +13,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.12.0. The game rules and UI are covered by 56 host tests (`blood test`), CI
+> Status: v0.12.1. The game rules and UI are covered by 56 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -180,7 +180,7 @@ layout and drawing code that ships in the Android APK. The states are produced b
   outline.
 - **Direction-aware screen transitions.** Blood’s `pkg/ui` provides declarative
   screen/element motion (`fade_enter`, `enter_dy`, spring `transition`, `motion` tokens)
-  rather than a navigation framework, and 0.0.26 has no exit translation. Opening a
+  rather than a navigation framework, and 0.0.28 has no exit translation. Opening a
   screen slides it up from below, while Back and leaving a game slide the destination down
   from above (`State.nav_reverse`), using a quick `motion.SWIFT` curve. The old screen is
   removed immediately instead of leaving `fade_exit` ghosts, so the two pages never
@@ -277,10 +277,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.12.0",
-  "versionCode": 15,
-  "tag": "v0.12.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.12.0",
+  "version": "0.12.1",
+  "versionCode": 16,
+  "tag": "v0.12.1",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.12.1",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -294,7 +294,7 @@ it moves with each version bump and is handy for scripts, badges or simple updat
 The built-in app updaters still query the GitHub Releases API directly, because that is
 where the release assets and redirects live.
 
-There is **no browser build**: Blood 0.0.26 has no native browser frontend, and the project
+There is **no browser build**: Blood 0.0.28 has no native browser frontend, and the project
 does not ship a JavaScript/DOM rewrite, so the old headless wasm package was removed. The
 game targets Android and Linux.
 
@@ -333,7 +333,7 @@ app/                     set_android — the Android NativeActivity package
   main.blood             AndroidApp.h exports, updater hooks, IME text/selection sync, profile load/save
   package.blood          ffi link: Blood ui deps + the C23 host sources
   AndroidManifest.xml, res/   manifest (permissions, receiver) and adaptive icon
-  android/               AndroidApp.h + host/ from Blood 0.0.26 (MIT), locally patched
+  android/               AndroidApp.h + host/ from Blood 0.0.28 (MIT), locally patched
                          (safe-area insets, updater, IME and profile-store helpers); see HOST_PATCH.md
   android/java/          small Java host shims: updater (GitHub + PackageInstaller) and IME bridge
   ui_host_abi.h etc.     Blood ui host headers (MIT)
@@ -369,21 +369,21 @@ screenshots/             offscreen renders of the game states (see above)
   through Android's `Paint`/`Typeface` over JNI. The host calls four Blood exports:
   `blood_android_open`, `blood_android_event`, `blood_android_snapshot` and
   `blood_android_close`. State lives in a `std.hot` box keyed by the returned handle.
-  The vendored `native_activity.c` carries local patches over Blood 0.0.26: safe-area
+  The vendored `native_activity.c` carries local patches over Blood 0.0.28: safe-area
   insets (`WindowInsets` + `DisplayCutout` over JNI, event kind 200) and the updater
   bridge (event kind 201 plus JNI calls into `UpdateBridge`, with one exported Blood JNI
   wrapper so the symbol survives the cdylib export allowlist).
 - **Updaters.** Shared banner state, messages (`DismissUpdate`, `InstallUpdate`) and UI
   live in `set_core`. Linux runs the checker/downloader in a background task
-  (`pkg/http`+TLS over a `fork` inside a `scope`), polls a small status file on ticks and
-  performs install/restart from Blood. Android lets the Java shim do the network and
-  PackageInstaller work and reports stages back through event 201; the game remains
-  entirely in Blood.
+  (`pkg/http` + the explicit `tls.Unaudited` layer over a `fork` inside a `scope`),
+  polls a small status file on ticks and performs install/restart from Blood. Android lets
+  the Java shim do the network and PackageInstaller work and reports stages back through
+  event 201; the game remains entirely in Blood.
 
 ### Java host shims (pilot exception) and upstream issues
 
 The game, UI, state, tests and persistence schema are Blood. Three small hand-written
-Java files remain as Android host glue for this Blood 0.0.26 pilot. They are allowed for
+Java files remain as Android host glue for this Blood 0.0.28 pilot. They are allowed for
 now, but each is mapped to the upstream Blood issues that need to be resolved before the
 file can be deleted or replaced with Blood code:
 
@@ -455,12 +455,12 @@ WebAssembly build target in the workspace anymore.
 `.github/workflows/android.yml` runs on every push and pull request:
 
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
-  `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
+  `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
   (56 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
-  the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
+  the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
   `set-practice-linux-x86_64`; checks it has no `libwgpu_native.so` dependency and
   smoke-tests it with an offscreen render; uploads the `set-practice-linux` artifact.
 - **`site` job:** runs `scripts/build-site.sh`, checks `version.json` parses and
@@ -475,7 +475,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.12.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.12.1`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -488,7 +488,7 @@ key generated per build.
 
 Android prerequisites:
 
-- Blood **0.0.26** on `PATH` (`blood --version`); the release archive includes `std-store`
+- Blood **0.0.28** on `PATH` (`blood --version`); the release archive includes `std-store`
 - Android SDK with `platforms;android-34` and `build-tools;35.0.0` (`ANDROID_HOME`)
 - Android NDK r27 or newer (`ANDROID_NDK_HOME`)
 - a JDK with `javac` and `keytool`, and `zip`
@@ -549,7 +549,7 @@ a newer release, the app downloaded the fake asset in the background, the banner
 clicking **Install** replaced the executable atomically, the old process quit and the new
 one launched.
 
-## Blood 0.0.26 notes
+## Blood 0.0.28 notes
 
 Short version: for a small app like this it works, and once the pieces are in place it
 is quick — the whole APK rebuilds in a few seconds warm, the app is one ~1.5 MB native
@@ -575,10 +575,11 @@ there has a few potholes worth knowing about.
   handles; `@derive(std.Json)` handled the snapshot with no extra code.
 - `pkg/svg` works well as a *build-time* rasteriser (`tools/masks`); moving it out of the
   app removed the SVG/XPath dependency from the runtime and cut Linux startup time.
-- `pkg/http` + TLS (Blood's pre-alpha pure-Blood HTTP client) fetched the GitHub API and
-  followed the release-asset redirect; Linux gets a self-contained updater with no curl
-  dependency. It adds ~1.6 MB to the binary and the package carries an upstream
-  pre-alpha/unaudited warning.
+- `pkg/http` + the explicit `tls.Unaudited` layer (Blood's pre-alpha pure-Blood HTTP/TLS
+  client) fetched the GitHub API and followed the release-asset redirect; Linux gets a
+  self-contained updater with no curl dependency. Since 0.0.27 `tls.Tls` is an explicit
+  capability rather than an internal detail of `http.ClientFetch`. It adds ~1.6 MB to the
+  binary and the package carries an upstream pre-alpha/unaudited warning.
 - `std.tasks` scopes/`fork`, `ui.Cmds.quit`, `std.os.replace_file_bytes_with_mode` and
   `std.sys.spawn_io(...).detach()` covered the whole Linux check/download/replace/restart
   flow in Blood.
@@ -587,9 +588,9 @@ there has a few potholes worth knowing about.
 
 - **No browser host in Blood.** `ui.web` is a Blood surface adapter plus ~120 KB of
   JavaScript renderer/DOM host; there is no native Blood browser drawing/input layer.
-  Without a JS/DOM frontend, browser rendering is not possible in 0.0.26, so this repo
+  Without a JS/DOM frontend, browser rendering is not possible in 0.0.28, so this repo
   ships no browser game at all — only a static download site and `version.json`.
-- **`pkg/http` at 0.0.26 needs redirect handling and a large body cap.** `ClientFetch` is
+- **`pkg/http` at 0.0.28 needs redirect handling and a large body cap.** `ClientFetch` is
   single-hop, so the updater uses `execute_with_redirects`; the default 8 MiB response cap
   is smaller than the ~8.8 MB Linux binary, so the asset request raises it explicitly.
 - **`/proc/self/exe` after an update.** Once the running executable is atomically replaced,
@@ -599,9 +600,9 @@ there has a few potholes worth knowing about.
   compile the Android C sources with the host clang and fail with a host-header error
   instead of falling back to the NDK. The build script points `BLOOD_CC` at the NDK's
   `aarch64-linux-android28-clang` explicitly.
-- **The host is copied and locally patched.** Six C files and five headers from Blood's
-  `pkg/ui` must be vendored into the app (the `ui.android` README lists them), and there
-  is no APK command in the toolchain — `scripts/build-apk.sh` fills that gap. The vendored
+- **The host is copied and locally patched.** The C sources and headers for Blood's C23
+  Android host must be vendored into the app (the `ui.android` README lists them), and
+  there is no APK command in the toolchain; `scripts/build-apk.sh` fills that gap. The vendored
   host ignores safe-area insets upstream (issue #8440), so this repo patches
   `native_activity.c` to dispatch them (event kind 200) and adds the updater bridge
   (event kind 201; see `app/android/HOST_PATCH.md`).
@@ -647,14 +648,15 @@ there has a few potholes worth knowing about.
 ## Licence and credits
 
 The game and app code in this repository are MIT licensed (see `LICENSE`).
-`app/android/host/`, `app/android/AndroidApp.h` and the `ui_host_abi*.h`, `ui_clips.h`,
-`ui_icons.h` and `mac/ui_types.h` headers are from [anomalyco/blood](https://github.com/anomalyco/blood)
-under the MIT licence (see `app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
+`app/android/host/`, `app/android/AndroidApp.h` and the `ui_host_abi*.h`, `ui_ime.h`,
+`ui_clips.h`, `ui_icons.h` and `mac/ui_types.h` headers are from
+[anomalyco/blood](https://github.com/anomalyco/blood) under the MIT licence (see
+`app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
 carries small local patches for safe-area insets and the auto-updater bridge (documented in
 `app/android/HOST_PATCH.md`). The static site (`site/`) and the Android Java host shims
 (`app/android/java/`) are original code in this repo under the same MIT licence.
 The vendored icon geometry in `tools/icons/` and the generated `core/icon_masks.blood`
 are from [Lucide](https://lucide.dev) under the ISC License (see `third_party/lucide/LICENSE`).
 The app is built with Blood's `ui`, `ui.tokens`, `ui.android`, `motion`, `svg` (build-time
-mask/icon generator) and `http` (Linux updater) packages, fetched at tag `v0.0.26`
+mask/icon generator), `tls` and `http` (Linux updater) packages, fetched at tag `v0.0.28`
 (pinned in `package.lock`).

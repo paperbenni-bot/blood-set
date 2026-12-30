@@ -128,7 +128,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
                     msg: setui.Msg.Tick(state.game_no)
                 })
             }
-            provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(fetch_cfg) } {
+            provide { std.sys.Host, std.tasks.PoolTasks, tls.Unaudited, http.DnsLookup, http.ClientFetch(fetch_cfg) } {
                 scope {
                     let task = fork { setupd.worker(updater_dir, api) }
                     sh.run_with(mut scene, mut state, 16u64, setui.draw, linux_on)

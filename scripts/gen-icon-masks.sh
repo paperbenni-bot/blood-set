@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates core/icon_masks.blood from the Lucide icon SVG paths embedded in
-# tools/icons/main.blood (uses pkg/svg; needs Blood 0.0.26).
+# tools/icons/main.blood (uses pkg/svg; needs Blood 0.0.28).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp)
