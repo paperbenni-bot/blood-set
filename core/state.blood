@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.4.0"
+pub const APP_VERSION: str = "0.5.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -15,12 +15,19 @@ pub const UPDATE_NONE: u64 = 0u64
 pub const UPDATE_DOWNLOADING: u64 = 1u64
 pub const UPDATE_READY: u64 = 2u64
 pub const UPDATE_FAILED: u64 = 3u64
+pub const UPDATE_CHECKING: u64 = 4u64
+pub const UPDATE_UP_TO_DATE: u64 = 5u64
 
 pub const SCREEN_HOME: u64 = 0u64
 pub const SCREEN_GAME: u64 = 1u64
+pub const SCREEN_SETUP: u64 = 2u64
 
 pub const MODE_FULL: u64 = 0u64
 pub const MODE_FIND_THIRD: u64 = 1u64
+pub const MODE_MULTI: u64 = 2u64
+
+pub const MAX_PLAYERS: u64 = 6u64
+pub const MAX_PLAYER_NAME_BYTES: u64 = 12u64
 
 pub const CONFIRM_NONE: u64 = 0u64
 pub const CONFIRM_NEW: u64 = 1u64
@@ -35,7 +42,7 @@ pub const CLOCK_ANIM_NS: u64 = 320_000_000u64
 
 pub const MSG_PICK: u64 = 0u64
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub enum Msg {
     Pick(u64)
     PickOption(u64)
@@ -45,6 +52,12 @@ pub enum Msg {
     CancelConfirm
     ConfirmLeave
     StartMode(u64)
+    StartMultiGame
+    BackHome
+    SetPlayerName { id: u64, value: str }
+    AddPlayer
+    RemovePlayer(u64)
+    AwardSet(u64)
     Hint
     ClearError(u64)
     ClearFlash(u64)
@@ -53,6 +66,15 @@ pub enum Msg {
     ClockFrame(u64)
     DismissUpdate
     InstallUpdate
+    CheckUpdate
+    PollUpdate(u64)
+}
+
+@derive(std.Json)
+pub struct Player {
+    pub id: u64 = 0u64
+    pub name: str = ""
+    pub sets: u64 = 0u64
 }
 
 @derive(std.Json)
@@ -73,10 +95,17 @@ pub struct State {
     pub game_no: u64 = 1u64
     /// Home menu (`SCREEN_HOME`) or an active practice screen (`SCREEN_GAME`).
     pub screen: u64 = SCREEN_GAME
-    /// Practice mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`).
+    /// Practice mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`, `MODE_MULTI`).
     pub mode: u64 = MODE_FULL
     /// Which confirmation dialog is open (`CONFIRM_NONE`, `CONFIRM_NEW`, `CONFIRM_LEAVE`).
     pub confirm: u64 = CONFIRM_NONE
+    /// Local multiplayer roster (created on the setup screen; scores reset per game).
+    pub players: Vec<Player> = []
+    pub next_player_id: u64 = 1u64
+    /// After a multiplayer set is found: wait for the finder to tap their name.
+    pub attribution_pending: bool = false
+    pub pending_flash: u64 = FLASH_SET
+    pub last_finder: i64 = -1
     /// Full-game progressive hint level: 0 off, 1 one card, 2 two cards, 3 all three.
     pub hint_stage: u64 = 0u64
     /// Find-the-third puzzle: two given cards, the completion and shuffled options.
@@ -106,6 +135,12 @@ pub struct State {
     pub update_install_requested: bool = false
     /// Set by a host after a successful install so it restarts the app once the UI closes.
     pub update_restart_requested: bool = false
+    /// Set by `Msg.CheckUpdate`; the platform host starts a manual check and clears it.
+    pub update_check_requested: bool = false
+    /// Generation for the 150 ms update-status poll timer.
+    pub update_poll_no: u64 = 0u64
+    /// Linux host: keep a light UI tick running on non-game screens to poll update status.
+    pub poll_updates: bool = false
     /// Raw ids of the 27 uploaded symbol textures (shape × shading × colour), in the
     /// order `setui.upload_symbol_images` returns them. Runtime-only: the host fills
     /// this after upload; snapshots clear it on restore.
@@ -149,6 +184,38 @@ fn next_puzzle(mut s: State) {
     s.eliminated_mask = 0u64
 }
 
+fn ensure_players(mut s: State) {
+    while s.players.len() < 2u64 {
+        let id = s.next_player_id
+        s.next_player_id += 1u64
+        s.players.push(Player { id, name: "Player $id", sets: 0u64 })
+    }
+}
+
+/// Open the multiplayer roster screen from the home menu.
+pub fn State.open_setup(mut s: State) {
+    s.mode = MODE_MULTI
+    s.screen = SCREEN_SETUP
+    s.confirm = CONFIRM_NONE
+    s.attribution_pending = false
+    ensure_players(mut s)
+}
+
+fn start_multi(mut s: State, seed: u64) {
+    ensure_players(mut s)
+    for i in 0..s.players.len() {
+        let cleaned = std.text.trim(s.players[i].name)
+        if cleaned.len() == 0u64 {
+            s.players[i].name = "Player ${s.players[i].id}"
+        } else {
+            s.players[i].name = "${cleaned}"
+        }
+    }
+    s.mode = MODE_MULTI
+    s.screen = SCREEN_GAME
+    reset(mut s, seed)
+}
+
 /// Reset counters, timers and the timer animation for a fresh round of the current mode.
 fn reset(mut s: State, seed: u64) {
     s.seed = next_seed(seed)
@@ -162,6 +229,12 @@ fn reset(mut s: State, seed: u64) {
     s.hint_stage = 0u64
     s.eliminated_mask = 0u64
     s.chosen_wrong = -1
+    s.attribution_pending = false
+    s.pending_flash = FLASH_SET
+    s.last_finder = -1
+    if s.mode == MODE_MULTI {
+        for i in 0..s.players.len() { s.players[i].sets = 0u64 }
+    }
     s.error_no += 1u64
     s.flash_no += 1u64
     s.hint_no += 1u64
@@ -189,7 +262,10 @@ pub fn State.start_mode(mut s: State, mode: u64, seed: u64) {
 
 /// Advice the app hands to the scene after `now_ns` so the clock text refreshes.
 pub fn State.tick_due(s: State) -> Option<u64> {
-    if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing { .Some(s.game_no) } else { .None }
+    let game_active = s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing
+    let update_active = s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING
+    let menu_poll = s.poll_updates && s.screen != SCREEN_GAME
+    if game_active || update_active || menu_poll { .Some(s.game_no) } else { .None }
 }
 
 pub fn elapsed_ns(s: State, now_ns: u64) -> u64 {
@@ -204,12 +280,12 @@ pub fn apply_update(mut s: State, stage: u64, tag_bytes: [u8]) {
         s.update_tag = "${tag}"
         s.update_dismissed = false
     }
-    if stage <= UPDATE_FAILED { s.update_stage = stage }
+    if stage <= UPDATE_UP_TO_DATE { s.update_stage = stage }
 }
 
 /// Whether board card `idx` is currently outlined as a progressive hint.
 pub fn hinted_card(s: State, idx: u64) -> bool {
-    if s.screen != SCREEN_GAME || s.mode != MODE_FULL || !s.hint_active || s.hint_stage == 0u64 {
+    if s.screen != SCREEN_GAME || s.mode == MODE_FIND_THIRD || !s.hint_active || s.hint_stage == 0u64 {
         return false
     }
     if idx == s.hint_a { return true }
@@ -245,6 +321,7 @@ fn leave_home(mut s: State) {
     s.hint_active = false
     s.flash = FLASH_NONE
     s.chosen_wrong = -1
+    s.attribution_pending = false
 }
 
 /// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
@@ -267,7 +344,8 @@ fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Pick(idx) => {
-            if s.screen != SCREEN_GAME || s.mode != MODE_FULL || s.error || s.game.phase != .Playing {
+            if s.screen != SCREEN_GAME || s.mode == MODE_FIND_THIRD || s.error || s.attribution_pending
+                || s.game.phase != .Playing {
                 return move cmds
             }
             let before = s.game.board.len()
@@ -281,9 +359,17 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     if s.game.phase == setgame.Phase.Finished {
                         s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
                     }
-                    s.flash = if s.game.board.len() > before { FLASH_DEAL } else { FLASH_SET }
-                    s.flash_no += 1u64
-                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                    let dealt = s.game.board.len() > before
+                    if s.mode == MODE_MULTI {
+                        s.flash = FLASH_NONE
+                        s.flash_no += 1u64
+                        s.pending_flash = if dealt { FLASH_DEAL } else { FLASH_SET }
+                        s.attribution_pending = true
+                    } else {
+                        s.flash = if dealt { FLASH_DEAL } else { FLASH_SET }
+                        s.flash_no += 1u64
+                        cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                    }
                 }
                 .Invalid => {
                     s.error = true
@@ -324,8 +410,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.screen == SCREEN_GAME { s.confirm = CONFIRM_NEW }
         }
         .AskLeaveGame => {
-            if s.screen != SCREEN_GAME { return move cmds }
-            if s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
+            if s.screen != SCREEN_GAME || s.attribution_pending { return move cmds }
+            if s.mode != MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished {
                 leave_home(mut s)
             } else {
                 s.confirm = CONFIRM_LEAVE
@@ -338,11 +424,64 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.screen == SCREEN_GAME { leave_home(mut s) }
         }
         .StartMode(mode) => {
-            s.start_mode(mode, s.seed)
-            cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            if mode == MODE_MULTI {
+                s.open_setup()
+            } else {
+                s.start_mode(mode, s.seed)
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            }
+        }
+        .StartMultiGame => {
+            if s.screen == SCREEN_SETUP {
+                start_multi(mut s, s.seed)
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            }
+        }
+        .BackHome => {
+            if s.screen == SCREEN_SETUP {
+                s.screen = SCREEN_HOME
+                s.confirm = CONFIRM_NONE
+            }
+        }
+        .SetPlayerName { id, value } => {
+            if s.screen == SCREEN_SETUP && value.len() <= MAX_PLAYER_NAME_BYTES {
+                for i in 0..s.players.len() {
+                    if s.players[i].id == id { s.players[i].name = value.clone() }
+                }
+            }
+        }
+        .AddPlayer => {
+            if s.screen == SCREEN_SETUP && s.players.len() < MAX_PLAYERS {
+                let id = s.next_player_id
+                s.next_player_id += 1u64
+                s.players.push(Player { id, name: "Player $id", sets: 0u64 })
+            }
+        }
+        .RemovePlayer(id) => {
+            if s.screen == SCREEN_SETUP && s.players.len() > 2u64 {
+                let at: u64 = for i in 0..s.players.len() {
+                    if s.players[i].id == id { break i }
+                } else { s.players.len() }
+                if at < s.players.len() {
+                    let _ = s.players.remove(at) catch { std.NotFound { .. } => Player {} }
+                }
+            }
+        }
+        .AwardSet(index) => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_MULTI && s.attribution_pending
+                && index < s.players.len() {
+                s.players[index].sets += 1u64
+                s.last_finder = index.to_i64()
+                s.attribution_pending = false
+                s.flash = s.pending_flash
+                s.flash_no += 1u64
+                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+            }
         }
         .Hint => {
-            if s.screen != SCREEN_GAME || s.error || s.game.phase != .Playing { return move cmds }
+            if s.screen != SCREEN_GAME || s.error || s.attribution_pending || s.game.phase != .Playing {
+                return move cmds
+            }
             if s.mode == MODE_FIND_THIRD {
                 // Rule out one wrong option per hint instead of revealing the answer.
                 let target: i64 = -1
@@ -393,7 +532,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if no == s.error_no {
                 s.error = false
                 s.chosen_wrong = -1
-                if s.mode == MODE_FULL { s.game.clear_selection() }
+                if s.mode != MODE_FIND_THIRD { s.game.clear_selection() }
             }
         }
         .ClearFlash(no) => {
@@ -403,7 +542,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if no == s.hint_no { s.hint_active = false }
         }
         .Tick(no) => {
-            if no == s.game_no && s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing {
+            let game_active = s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing
+            let update_active = s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING
+            let menu_poll = s.poll_updates && s.screen != SCREEN_GAME
+            if no == s.game_no && (game_active || update_active || menu_poll) {
                 cmds.after(std.time.millis(TICK_MS), Msg.Tick(no))
             }
         }
@@ -415,6 +557,22 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 } else {
                     s.clock_start_ns = 0u64
                 }
+            }
+        }
+        .CheckUpdate => {
+            if s.update_stage != UPDATE_CHECKING && s.update_stage != UPDATE_DOWNLOADING {
+                s.update_stage = UPDATE_CHECKING
+                s.update_tag = ""
+                s.update_dismissed = false
+                s.update_check_requested = true
+                s.update_poll_no += 1u64
+                cmds.after(std.time.millis(150), Msg.PollUpdate(s.update_poll_no))
+            }
+        }
+        .PollUpdate(no) => {
+            if no == s.update_poll_no
+                && (s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING) {
+                cmds.after(std.time.millis(150), Msg.PollUpdate(no))
             }
         }
         .DismissUpdate => {
@@ -440,6 +598,29 @@ pub fn demo_state(seed: u64, name: str) -> State {
         if name == "third_hint" {
             let cmds = ui.Cmds.new<Msg>()
             let _ = on(mut s, .Hint, move cmds)
+        }
+        return s
+    }
+    if name == "setup" || name == "multi" || name == "who" {
+        let s = State.new(seed)
+        s.open_setup()
+        s.players[0].name = "Alice"
+        s.players[1].name = "Bob"
+        if name != "setup" {
+            let cmds = ui.Cmds.new<Msg>()
+            let _ = on(mut s, .StartMultiGame, move cmds)
+            if name == "multi" {
+                s.players[0].sets = 2u64
+                s.players[1].sets = 1u64
+                s.game.sets = 3u64
+                s.last_finder = 0i64
+            } else if name == "who" {
+                let .Some((i, j, k)) = s.game.find_set() else { return s }
+                for idx in [i, j, k] {
+                    let click = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .Pick(idx), move click)
+                }
+            }
         }
         return s
     }
@@ -496,6 +677,12 @@ pub fn demo_state(seed: u64, name: str) -> State {
         "confirm" => {
             s.confirm = CONFIRM_NEW
         }
+        "checking" => {
+            apply_update(mut s, UPDATE_CHECKING, [])
+        }
+        "uptodate" => {
+            apply_update(mut s, UPDATE_UP_TO_DATE, [])
+        }
         _ => {}
     }
     s
@@ -520,6 +707,9 @@ pub fn restore(bytes: [u8]) -> State {
     restored.update_dismissed = false
     restored.update_install_requested = false
     restored.update_restart_requested = false
+    restored.update_check_requested = false
+    restored.update_poll_no += 1u64
+    restored.poll_updates = false
     restored.confirm = CONFIRM_NONE
     restored.reduce_motion = false
     restored.clock_prev_secs = restored.clock_secs

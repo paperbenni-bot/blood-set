@@ -18,8 +18,8 @@ here is a delta over that upstream snapshot. Re-apply it when updating the vendo
    - `BLOOD_ANDROID_EV_UPDATE 201u`; `a` = stage (1 downloading, 2 ready, 3 failed) and the
      text payload is the release tag.
    - Exported C functions for the Blood extern service `AndroidUpdateHost`:
-     `blood_android_update_check(handle)`, `blood_android_update_install(handle)` and
-     `blood_android_update_status(env, tag, stage)`.
+     `blood_android_update_check(handle)`, `blood_android_update_manual_check(handle)`,
+     `blood_android_update_install(handle)` and `blood_android_update_status(env, tag, stage)`.
    - `blood_android_update_check` caches the active host's frame token; the Java main-thread
      callback arrives via the exported Blood JNI wrapper
      `Java_io_github_paperbennibot_set_UpdateBridge_nativeStatus` (declared in
@@ -35,7 +35,10 @@ here is a delta over that upstream snapshot. Re-apply it when updating the vendo
 - `UpdateBridge.java`: background check of
   `https://api.github.com/repos/paperbenni-bot/blood-set/releases/latest`, semver comparison
   against the installed `versionName`, download of the `set-practice.apk` asset into
-  `cacheDir/updates/set-practice.apk`, and `PackageInstaller` session commit. Requests
+  `cacheDir/updates/set-practice.apk`, and `PackageInstaller` session commit. `check()`
+  is the automatic startup check (silent when up to date/offline); `manualCheck()` backs
+  the home-screen “Check for updates” button and reports `STAGE_UP_TO_DATE` (5) or
+  `STAGE_FAILED` (3) back to Blood too. Requests
   `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` when `canRequestPackageInstalls()` is false.
 - `UpdateReceiver.java`: receives the PackageInstaller session status; starts the system's
   pending-user-action install confirmation or reports failure to the Blood app via native

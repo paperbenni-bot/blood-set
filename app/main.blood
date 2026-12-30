@@ -17,6 +17,7 @@ const EV_UPDATE: u32 = 201u32
 /// Host-only platform shim (C -> Java UpdateBridge); not present in core.
 extern service AndroidUpdateHost {
     fn check(handle: u64) -> u64 = "blood_android_update_check"
+    fn manual_check(handle: u64) -> u64 = "blood_android_update_manual_check"
     fn install(handle: u64) -> u64 = "blood_android_update_install"
     fn update_status(env: u64, tag: u64, stage: i32) = "blood_android_update_status"
 }
@@ -113,6 +114,14 @@ pub fn blood_android_event(
             }
         }
         ui.android.route_with(mut app.surface.inner.window, mut app.state, ev, setui.draw, setui.on)
+        if app.state.update_check_requested {
+            app.state.update_check_requested = false
+            provide { AndroidUpdateHost } {
+                let _ = AndroidUpdateHost.manual_check(handle)
+            }
+            app.dirty = true
+            app.surface.inner.window.invalidate()
+        }
         if app.state.update_install_requested {
             app.state.update_install_requested = false
             provide { AndroidUpdateHost } {

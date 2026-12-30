@@ -1146,6 +1146,17 @@ BLOOD_ANDROID_EXPORT uint64_t blood_android_update_check(uint64_t handle) {
     return ok ? 1uLL : 0uLL;
 }
 
+BLOOD_ANDROID_EXPORT uint64_t blood_android_update_manual_check(uint64_t handle) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    pthread_mutex_lock(&g_update_mu);
+    g_update_token = host->frame_token;
+    pthread_mutex_unlock(&g_update_mu);
+    bool ok = blood_android_update_call(host->activity, "manualCheck");
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
 BLOOD_ANDROID_EXPORT uint64_t blood_android_update_install(uint64_t handle) {
     BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
     if (host == NULL) return 0uLL;

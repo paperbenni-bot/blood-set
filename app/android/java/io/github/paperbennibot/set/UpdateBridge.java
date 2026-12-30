@@ -32,6 +32,7 @@ public final class UpdateBridge {
     public static final int STAGE_DOWNLOADING = 1;
     public static final int STAGE_READY = 2;
     public static final int STAGE_FAILED = 3;
+    public static final int STAGE_UP_TO_DATE = 5;
 
     private static final String API =
             "https://api.github.com/repos/paperbenni-bot/blood-set/releases/latest";
@@ -75,11 +76,20 @@ public final class UpdateBridge {
 
     /** Start the background release check (called once from the Blood app on its first event). */
     public static void check(Context context) {
+        startCheck(context, false);
+    }
+
+    /** Manual "Check for updates" from the home menu: reports up-to-date or failure too. */
+    public static void manualCheck(Context context) {
+        startCheck(context, true);
+    }
+
+    private static void startCheck(Context context, final boolean manual) {
         final Context app = context.getApplicationContext();
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
-                checkInBackground(app);
+                checkInBackground(app, manual);
             }
         }, "set-update-check");
         thread.setDaemon(true);
@@ -179,7 +189,7 @@ public final class UpdateBridge {
         return out.toString();
     }
 
-    private static void checkInBackground(Context app) {
+    private static void checkInBackground(Context app, boolean manual) {
         String tag = "";
         try {
             String current = versionName(app);
@@ -191,6 +201,9 @@ public final class UpdateBridge {
             conn.setRequestProperty("User-Agent", "SetPractice");
             if (conn.getResponseCode() != 200) {
                 conn.disconnect();
+                if (manual) {
+                    notifyStatus(STAGE_FAILED, "");
+                }
                 return;
             }
             String body = readBody(conn.getInputStream(), 512L * 1024L);
@@ -198,6 +211,9 @@ public final class UpdateBridge {
             JSONObject release = new JSONObject(body);
             tag = release.optString("tag_name", "");
             if (!isNewer(tag, current)) {
+                if (manual) {
+                    notifyStatus(STAGE_UP_TO_DATE, "");
+                }
                 return;
             }
             latestTag = tag;
@@ -283,6 +299,8 @@ public final class UpdateBridge {
         } catch (Throwable t) {
             if (!tag.isEmpty()) {
                 notifyStatus(STAGE_FAILED, tag);
+            } else if (manual) {
+                notifyStatus(STAGE_FAILED, "");
             }
         }
     }

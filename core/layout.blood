@@ -74,6 +74,13 @@ fn hint_text(s: State) -> str {
     "Hint: the blue cards form a set"
 }
 
+fn finder_name(s: State) -> str {
+    if s.last_finder >= 0 && s.last_finder.to_u64() < s.players.len() {
+        return "${s.players[s.last_finder.to_u64()].name}"
+    }
+    ""
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
         if s.error { return "Not the third card — try again" }
@@ -86,8 +93,23 @@ pub fn status_text(s: State) -> str {
         return "Which card completes the set?"
     }
     if s.error { return "Not a set — pick again" }
-    if s.flash == FLASH_SET { return "SET! Nice find" }
-    if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
+    if s.mode == MODE_MULTI && s.attribution_pending {
+        return "Set found — who was it?"
+    }
+    if s.mode == MODE_MULTI {
+        let who = finder_name(s)
+        if s.flash == FLASH_SET {
+            if who.len() > 0u64 { return "Set! Point for $who" }
+            return "SET! Nice find"
+        }
+        if s.flash == FLASH_DEAL {
+            if who.len() > 0u64 { return "Point for $who — dealt 3 more" }
+            return "No set here — dealt 3 more"
+        }
+    } else {
+        if s.flash == FLASH_SET { return "SET! Nice find" }
+        if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
+    }
     if s.flash == FLASH_HINT { return hint_text(s) }
     if s.game.phase == setgame.Phase.Finished {
         if s.game.board.is_empty() { return "Every last card found a set" }
@@ -131,14 +153,14 @@ pub fn status_token(s: State) -> u64 {
     } else {
         s.game.selected.len() % 4u64
     }
-    let mode_bit = if s.mode == MODE_FIND_THIRD { 1u64 } else { 0u64 }
-    kind * 16384u64 + mode_bit * 8192u64 + (s.hint_stage % 4u64) * 2048u64
-        + picked * 64u64 + (s.game_no % 8u64) * 4u64 + (s.hint_no % 4u64)
+    let attrib_bit = if s.attribution_pending { 1u64 } else { 0u64 }
+    kind * 32768u64 + (s.mode % 4u64) * 8192u64 + (s.hint_stage % 4u64) * 2048u64
+        + attrib_bit * 256u64 + picked * 64u64 + (s.game_no % 8u64) * 4u64 + (s.hint_no % 4u64)
 }
 
 /// Whether the update banner takes a row at the top of the current screen.
 pub fn update_banner_visible(s: State) -> bool {
     if s.update_stage == UPDATE_NONE || s.update_dismissed { return false }
-    if s.screen == SCREEN_HOME { return true }
+    if s.screen == SCREEN_HOME || s.screen == SCREEN_SETUP { return true }
     s.game.phase == setgame.Phase.Playing
 }

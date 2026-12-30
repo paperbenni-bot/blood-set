@@ -7,6 +7,7 @@ namespace setupd
 pub const API_URL: str = "https://api.github.com/repos/paperbenni-bot/blood-set/releases/latest"
 pub const ASSET_NAME: str = "set-practice-linux-x86_64"
 const STATUS_FILE: str = "update-status"
+const REQUEST_FILE: str = "update-request"
 const DOWNLOAD_FILE: str = "set-practice-linux-x86_64.update"
 const MAX_ASSET_BYTES: u64 = 64u64 * 1024u64 * 1024u64
 
@@ -34,6 +35,7 @@ fn ensure_cache_dir() -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 pub fn status_path(dir: str) -> str { std.path.join(dir, STATUS_FILE) }
+fn request_path(dir: str) -> str { std.path.join(dir, REQUEST_FILE) }
 pub fn download_path(dir: str) -> str { std.path.join(dir, DOWNLOAD_FILE) }
 
 pub fn api_url() -> str needs { std.sys.Env } {
@@ -49,6 +51,7 @@ fn write_status(dir: str, stage: u64, tag: str) needs { std.sys.Fs } {
 
 pub fn reset_status(dir: str) needs { std.sys.Fs } {
     write_status(dir, setui.UPDATE_NONE, "")
+    write_request(dir, 0u64)
 }
 
 /// Read `(stage, tag)` from the status file; `(0, "")` when missing or unreadable.
@@ -61,6 +64,23 @@ pub fn read_status(dir: str) -> (u64, str) needs { std.sys.Fs } {
     let parts = text.split(" ")
     let tag = if parts.len() >= 2u64 { "${std.text.trim_end(parts[1])}" } else { "" }
     (stage, tag)
+}
+
+fn write_request(dir: str, value: u64) needs { std.sys.Fs } {
+    let line = "$value\n"
+    let _ = try { std.sys.Fs.write_atomic(request_path(dir), std.bytes.of_str(line))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn read_request(dir: str) -> u64 needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_regular_bounded(request_path(dir), 16u64)? } catch { std.sys.IoError { .. } => return 0u64 }
+    let text = try { raw.into_str()? } catch { std.Malformed { .. } => return 0u64 }
+    if text.len() > 0u64 && text.byte(0u64) == 49u8 { 1u64 } else { 0u64 }
+}
+
+/// Queue an immediate manual check and mark the status file as checking.
+pub fn request_manual(dir: str) needs { std.sys.Fs } {
+    write_request(dir, 1u64)
+    write_status(dir, setui.UPDATE_CHECKING, "")
 }
 
 fn fetch_release(api: str) -> Option<Release> needs { http.Client } {
@@ -85,11 +105,18 @@ fn asset_url(release: Release) -> str {
     ""
 }
 
-/// Background job: check the latest release and download its Linux asset.
-pub fn check_and_download(dir: str, api: str) needs { http.Client, std.sys.Fs } {
-    let .Some(rel) = fetch_release(api) else { return }
+/// Check the latest release and download its Linux asset. Automatic checks are silent
+/// when nothing is newer or the network fails; manual checks report those outcomes.
+fn check_and_download(dir: str, api: str, manual: bool) needs { http.Client, std.sys.Fs } {
+    let .Some(rel) = fetch_release(api) else {
+        if manual { write_status(dir, setui.UPDATE_FAILED, "") }
+        return
+    }
     let tag = "${rel.tag_name}"
-    if !setui.version_newer(tag, setui.APP_VERSION) { return }
+    if !setui.version_newer(tag, setui.APP_VERSION) {
+        if manual { write_status(dir, setui.UPDATE_UP_TO_DATE, "") }
+        return
+    }
     write_status(dir, setui.UPDATE_DOWNLOADING, tag)
     let url = asset_url(rel)
     if url.len() == 0u64 {
@@ -122,13 +149,43 @@ pub fn check_and_download(dir: str, api: str) needs { http.Client, std.sys.Fs } 
     }
 }
 
-/// Refresh `s` from the background job's status file. Once a stage is final (or the
-/// banner was dismissed) there is nothing left to poll.
+fn worker_sleep() -> bool needs { std.tasks.Tasks } {
+    try { std.tasks.sleep(std.time.millis(200i64))?; true } catch { std.tasks.Cancelled { .. } => false }
+}
+
+/// Long-lived background updater: one automatic check at startup, then a manual check
+/// whenever the UI writes a request file. Sleeps between checks so shutdown is quick.
+pub fn worker(dir: str, api: str) needs { http.Client, std.sys.Fs, std.tasks.Tasks } {
+    check_and_download(dir, api, false)
+    loop {
+        if !worker_sleep() { return }
+        if read_request(dir) != 0u64 {
+            write_request(dir, 0u64)
+            check_and_download(dir, api, true)
+        }
+    }
+}
+
+/// Refresh `s` from the background worker's status file. Final stages (ready, failed or
+/// up to date) do not poll until a new manual check switches back to checking.
 pub fn poll(mut s: setui.State) needs { std.sys.Env, std.sys.Fs } {
-    if s.update_dismissed || s.update_stage == setui.UPDATE_READY || s.update_stage == setui.UPDATE_FAILED { return }
+    if s.update_dismissed { return }
+    if s.update_stage == setui.UPDATE_READY || s.update_stage == setui.UPDATE_FAILED
+        || s.update_stage == setui.UPDATE_UP_TO_DATE {
+        return
+    }
     let dir = cache_dir()
     let (stage, tag) = read_status(dir)
-    if stage == setui.UPDATE_NONE || tag.len() == 0u64 { return }
+    if stage == setui.UPDATE_NONE { return }
+    if stage == setui.UPDATE_CHECKING {
+        if s.update_stage != setui.UPDATE_CHECKING { setui.apply_update(mut s, stage, []) }
+        return
+    }
+    if stage == setui.UPDATE_UP_TO_DATE || (stage == setui.UPDATE_FAILED && tag.len() == 0u64) {
+        setui.apply_update(mut s, stage, [])
+        return
+    }
+    if tag.len() == 0u64 { return }
     if !setui.version_newer(tag, setui.APP_VERSION) { return }
     setui.apply_update(mut s, stage, std.bytes.of_str(tag))
 }

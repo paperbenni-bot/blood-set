@@ -11,8 +11,13 @@ pub const ICON_ROTATE_CCW: u64 = 4u64
 pub const ICON_DOWNLOAD: u64 = 5u64
 pub const ICON_LAYOUT_GRID: u64 = 6u64
 pub const ICON_PUZZLE: u64 = 7u64
+pub const ICON_USERS: u64 = 8u64
+pub const ICON_PLUS: u64 = 9u64
+pub const ICON_PLAY: u64 = 10u64
+pub const ICON_TRASH: u64 = 11u64
+pub const ICON_REFRESH: u64 = 12u64
 
-pub const ICON_COUNT: u64 = 8u64
+pub const ICON_COUNT: u64 = 13u64
 pub const ICON_PX: u64 = 64u64
 
 /// Fixed tint per icon slot (sRGB), matching how the views use it.
@@ -25,7 +30,12 @@ fn icon_color(index: u64) -> (u8, u8, u8) {
         ICON_ROTATE_CCW => (18u8, 48u8, 43u8),
         ICON_DOWNLOAD => (18u8, 48u8, 43u8),
         ICON_LAYOUT_GRID => (255u8, 200u8, 87u8),
-        _ => (143u8, 213u8, 255u8),
+        ICON_PUZZLE => (143u8, 213u8, 255u8),
+        ICON_USERS => (143u8, 231u8, 180u8),
+        ICON_PLUS => (244u8, 248u8, 244u8),
+        ICON_PLAY => (18u8, 48u8, 43u8),
+        ICON_TRASH => (255u8, 163u8, 155u8),
+        _ => (143u8, 231u8, 180u8),
     }
 }
 

@@ -332,7 +332,7 @@ test "symbol textures reserve 27 slots and a restored snapshot drops stale image
     let st = setui.State.new(3u64)
     assert st.symbol_image(0u8, 0u8, 0u8).is_none()
     st.images = Vec.filled<u32>(27u64, 7u32)
-    st.icons = Vec.filled<u32>(8u64, 9u32)
+    st.icons = Vec.filled<u32>(13u64, 9u32)
     assert st.symbol_image(0u8, 0u8, 0u8).raw == 7u32
     assert st.symbol_image(2u8, 2u8, 2u8).raw == 7u32
     assert st.symbol_image(0u8, 0u8, 1u8).raw == 7u32
@@ -594,4 +594,187 @@ test "full-game hints reveal one card, then two, then the set" {
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     tap(mut w, mut st, hx, hy)
     assert st.hint_stage == 3u64 && st.game.hints == 3u64
+}
+
+
+test "multiplayer setup creates the player list and starts a shared game" {
+    let st = setui.State.new_home(41u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let modes = ui.key("root").child("main").child("home").child("modes")
+    let .Some((mx, my)) = center_of(w, modes.child("mode_multi")) else { assert false; return }
+    tap(mut w, mut st, mx, my)
+    assert st.screen == setui.SCREEN_SETUP && st.mode == setui.MODE_MULTI
+    assert st.players.len() == 2u64
+    assert st.players[0].name == "Player 1" && st.players[1].name == "Player 2"
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    // Add a third player, edit the first player's name, then remove the third.
+    let add_id = ui.key("root").child("main").child("setup").child("setup_buttons").child("add")
+    let .Some((ax, ay)) = center_of(w, add_id) else { assert false; return }
+    tap(mut w, mut st, ax, ay)
+    assert st.players.len() == 3u64
+    assert st.players[2].name == "Player 3"
+    let third_id = st.players[2].id
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let remove_id = ui.key("root").child("main").child("setup").child("player_list").child("row_$third_id").child("remove")
+    let .Some((rx, ry)) = center_of(w, remove_id) else { assert false; return }
+    tap(mut w, mut st, rx, ry)
+    assert st.players.len() == 2u64
+    // Type a new name into Player 1's field through the real text field path.
+    let first_id = st.players[0].id
+    let field_id = ui.key("root").child("main").child("setup").child("player_list").child("row_$first_id").child("name")
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    w.input_with(mut st, ui.Input.Focus { id: field_id }, setui.draw, setui.on)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let typed = w.edit_field_with(mut st, field_id, ui.FieldChange {
+        operation: .Paste
+        text: "Alice"
+        selection: ui.doc.Selection { anchor: 0u64, caret: 8u64 }
+    }, setui.draw, setui.on)
+    assert typed
+    assert st.players[0].name == "Alice"
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    // Start game: scores reset and the game screen shows the roster.
+    let start_id = ui.key("root").child("main").child("setup").child("setup_buttons").child("start")
+    let .Some((sx, sy)) = center_of(w, start_id) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_MULTI
+    assert st.game.board.len() >= 12u64
+    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let p0 = ui.key("root").child("main").child("players").child("p0")
+    assert center_of(w, p0) is .Some(_)
+    assert center_of(w, ui.key("root").child("main").child("grid")) is .Some(_)
+}
+
+test "multiplayer asks who found the set and awards the point" {
+    let st = setui.State.new(99u64)
+    st.open_setup()
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_MULTI
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    for idx in [i, j, k] {
+        let .Some((cx, cy)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, cx, cy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.attribution_pending
+    assert st.game.sets == 1u64
+    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    assert setui.status_text(st) == "Set found — who was it?"
+    // The dialog is modal: tapping a card behind it does nothing.
+    let .Some((bx, by)) = card_center(w, 0u64) else { assert false; return }
+    tap(mut w, mut st, bx, by)
+    assert st.attribution_pending && st.game.selected.is_empty()
+    let who = ui.key("root").child("who").child("panel").child("players")
+    let .Some((wx, wy)) = center_of(w, who.child("who_0")) else { assert false; return }
+    tap(mut w, mut st, wx, wy)
+    assert !st.attribution_pending
+    assert st.players[0].sets == 1u64 && st.players[1].sets == 0u64
+    assert st.last_finder == 0i64
+    assert st.flash == setui.FLASH_SET || st.flash == setui.FLASH_DEAL
+    assert setui.status_text(st).contains("Alice")
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert center_of(w, ui.key("root").child("who")) is .None
+}
+
+test "manual update check shows checking, up to date and dismisses" {
+    let st = setui.State.new_home(21u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert setui.update_banner_visible(st) == false
+    let check_id = ui.key("root").child("main").child("home").child("check_update")
+    let .Some((cx, cy)) = center_of(w, check_id) else { assert false; return }
+    tap(mut w, mut st, cx, cy)
+    assert st.update_stage == setui.UPDATE_CHECKING
+    assert st.update_check_requested
+    assert !st.update_dismissed
+    assert setui.update_banner_visible(st)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let banner = ui.key("root").child("main").child("update")
+    let actions = banner.child("update_actions")
+    assert center_of(w, banner) is .Some(_)
+    assert center_of(w, actions.child("install")) is .None
+    assert center_of(w, actions.child("dismiss")) is .Some(_)
+    // Host reports up to date.
+    st.update_check_requested = false
+    setui.apply_update(mut st, setui.UPDATE_UP_TO_DATE, [])
+    assert st.update_stage == setui.UPDATE_UP_TO_DATE && setui.update_banner_visible(st)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((dx, dy)) = center_of(w, actions.child("dismiss")) else { assert false; return }
+    tap(mut w, mut st, dx, dy)
+    assert st.update_dismissed
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert center_of(w, banner) is .None
+    // Manual failures have no tag and no install button.
+    let st2 = setui.State.new_home(22u64)
+    setui.apply_update(mut st2, setui.UPDATE_FAILED, [])
+    let w2 = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w2.prefer(.Instant)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(st2, mut sh2, ui.OutlineText {}, setui.draw)
+    let b2 = ui.key("root").child("main").child("update")
+    assert center_of(w2, b2) is .Some(_)
+    assert center_of(w2, b2.child("update_actions").child("install")) is .None
+    // PollUpdate keeps ticking while checking/downloading and stops when final.
+    let s3 = setui.State.new_home(23u64)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let o1 = setui.on(mut s3, .CheckUpdate, move c1)
+    assert o1.len() >= 1u64
+    let c2 = ui.Cmds.new<setui.Msg>()
+    let o2 = setui.on(mut s3, .PollUpdate(s3.update_poll_no), move c2)
+    assert !o2.is_empty()
+    setui.apply_update(mut s3, setui.UPDATE_UP_TO_DATE, [])
+    let c3 = ui.Cmds.new<setui.Msg>()
+    let o3 = setui.on(mut s3, .PollUpdate(s3.update_poll_no), move c3)
+    assert o3.is_empty()
+}
+
+
+test "multiplayer plays to the end, attributes every set and Play Again resets scores" {
+    let st = setui.State.new(2024u64)
+    st.open_setup()
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let guard: u64 = 0u64
+    while st.game.phase == setgame.Phase.Playing && guard < 80u64 {
+        guard += 1u64
+        let .Some((i, j, k)) = st.game.find_set() else { break }
+        for idx in [i, j, k] {
+            let .Some((x, y)) = card_center(w, idx) else { assert false; return }
+            tap(mut w, mut st, x, y)
+            let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+        }
+        assert st.attribution_pending
+        let who = ui.key("root").child("who").child("panel").child("players").child("who_${guard % 2u64}")
+        let .Some((wx, wy)) = center_of(w, who) else { assert false; return }
+        tap(mut w, mut st, wx, wy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.game.phase == setgame.Phase.Finished
+    assert st.players[0].sets + st.players[1].sets == st.game.sets
+    assert st.game.sets >= 20u64
+    assert center_of(w, ui.key("root").child("over").child("panel").child("again")) is .Some(_)
+    let .Some((ax, ay)) = center_of(w, ui.key("root").child("over").child("panel").child("again")) else { assert false; return }
+    tap(mut w, mut st, ax, ay)
+    assert st.game.phase == setgame.Phase.Playing
+    assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
+    assert st.players[0].name == "Alice" && st.players[1].name == "Bob"
 }

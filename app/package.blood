@@ -2,7 +2,7 @@
 /// cdylib with the Blood game from `set_core`.
 Package {
     name: "set_android"
-    version: "0.4.0"
+    version: "0.5.0"
     entry: "setapp.main"
     deps: [
         Dep { name: "set_core", source: .Path { path: "../core" } },
@@ -22,6 +22,7 @@ Package {
             "blood_android_event",
             "blood_android_snapshot",
             "blood_android_update_check",
+            "blood_android_update_manual_check",
             "blood_android_update_install",
             "blood_android_update_status",
             "Java_io_github_paperbennibot_set_UpdateBridge_nativeStatus",
