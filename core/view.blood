@@ -41,22 +41,26 @@ pub fn hdivider(mut v: ui.View<Msg>, key: str) {
     v.decorative()
 }
 
-pub fn motion_in_style(mut v: ui.View<Msg>) -> ui.StyleId {
+/// Chrome/element entrance used by the game screen; Back/leave slides downward.
+pub fn motion_in_style(mut v: ui.View<Msg>, s: State) -> ui.StyleId {
+    let dy: f32 = if s.nav_reverse { -8.0 } else { 8.0 }
     v.style(ui.Style {
         fade_enter: true
-        enter_dy: 8.0
+        enter_dy: dy
         animate: true
-        transition: .Curve(motion.SETTLE.enter)
+        transition: .Curve(motion.SWIFT.enter)
     })
 }
 
-pub fn screen_in_style(mut v: ui.View<Msg>) -> ui.StyleId {
+/// Screen root entrance: forward rises from the bottom, Back drops from the top.
+/// No exit ghosts, so old and new screens never overlap during the transition.
+pub fn screen_in_style(mut v: ui.View<Msg>, s: State) -> ui.StyleId {
+    let dy: f32 = if s.nav_reverse { -24.0 } else { 24.0 }
     v.style(ui.Style {
         fade_enter: true
-        fade_exit: true
-        enter_dy: 8.0
+        enter_dy: dy
         animate: true
-        transition: .Curve(motion.SETTLE.enter)
+        transition: .Curve(motion.SWIFT.enter)
     })
 }
 
@@ -151,7 +155,7 @@ fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
 }
 
 fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
-    let top_st = motion_in_style(mut v)
+    let top_st = motion_in_style(mut v, s)
     let menu_box = nav_button_style(mut v)
     let points_penalty = s.penalty_start_ns != 0u64
         && (s.penalty_kind == PENALTY_POINTS || s.penalty_kind == PENALTY_MISS)
@@ -164,7 +168,7 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
             v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
         }
         v.row("stats", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, gap: 0.0 }) { mut v =>
-            stat_cell(mut v, "sets", "${s.game.sets}", "SETS", sets_ink, quiet)
+            stat_cell(mut v, "sets", score_text_u(s.game.sets), "SCORE", sets_ink, quiet)
             divider(mut v, "sep1")
             stat_cell(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
             divider(mut v, "sep2")
@@ -178,13 +182,14 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
 fn progress_bar(mut v: ui.View<Msg>, s: State, now: u64, vp: ui.Size) {
     let frac = round_progress(s, now)
     let track_w = std.num.max<f32>(0.0, vp.w - 32.0)
+    let dy: f32 = if s.nav_reverse { -8.0 } else { 8.0 }
     let track_st = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.14))
         radius: 3.0
         fade_enter: true
-        enter_dy: 4.0
+        enter_dy: dy
         animate: true
-        transition: .Curve(motion.SETTLE.enter)
+        transition: .Curve(motion.SWIFT.enter)
     })
     let fill_st = v.style(ui.Style {
         bg: .Some(col_gold())
@@ -268,7 +273,7 @@ fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let multi_extra = if s.mode == MODE_MULTI { 44.0 } else { 0.0 }
     let ah = vp.h - GAME_CHROME_H - banner_extra - multi_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
-    let grid_st = motion_in_style(mut v)
+    let grid_st = motion_in_style(mut v, s)
     v.col("grid", ui.Box {
         w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center, style: grid_st
     }) { mut v =>
@@ -356,7 +361,7 @@ fn third_board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
     let ah = vp.h - GAME_CHROME_H - 166.0 - banner_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
-    let third_st = motion_in_style(mut v)
+    let third_st = motion_in_style(mut v, s)
     v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, style: third_st }) { mut v =>
         v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
             v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 12.0, align: .Center }) { mut v =>
@@ -417,7 +422,7 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    let footer_st = motion_in_style(mut v)
+    let footer_st = motion_in_style(mut v, s)
     v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: footer_st }) { mut v =>
         v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
         v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>

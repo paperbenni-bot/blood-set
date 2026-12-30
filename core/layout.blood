@@ -123,6 +123,33 @@ pub fn format_label(mode: u64, kind: u64, value: u64) -> str {
     count_choice_label(mode, value)
 }
 
+/// Format a half-point score as whole or `.5` points.
+pub fn score_text_u(points: u64) -> str {
+    let whole = points / 2u64
+    if points % 2u64 == 0u64 { "$whole" } else { "$whole.5" }
+}
+
+/// Signed half-point score for multiplayer players.
+pub fn score_text(points: i64) -> str {
+    if points < 0i64 {
+        let magnitude = (0i64 - points).to_u64()
+        return "-${score_text_u(magnitude)}"
+    }
+    score_text_u(points.to_u64())
+}
+
+/// Unsigned half-point score with a `pt`/`pts` unit ("1 pt", "0.5 pts", "2 pts").
+pub fn points_text_u(points: u64) -> str {
+    let value = score_text_u(points)
+    if points == 2u64 { "$value pt" } else { "$value pts" }
+}
+
+/// Signed half-point score with a `pt`/`pts` unit.
+pub fn points_text(points: i64) -> str {
+    let value = score_text(points)
+    if points == 2i64 || points == -2i64 { "$value pt" } else { "$value pts" }
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
         if s.game.phase == setgame.Phase.Finished {
@@ -130,7 +157,11 @@ pub fn status_text(s: State) -> str {
             return "Round complete!"
         }
         if s.error { return "Not the third card. Try again." }
-        if s.flash == FLASH_SET { return "Correct! Next pair" }
+        if s.flash == FLASH_SET {
+            if s.last_award == SCORE_ONE_HINT { return "Correct (hinted): 0.5 point" }
+            if s.last_award == SCORE_MANY_HINTS { return "Correct (hinted): no point" }
+            return "Correct! Next pair"
+        }
         if s.flash == FLASH_HINT {
             let n = eliminated_count(s)
             if n == 1u64 { return "Hint: 1 wrong option ruled out" }
@@ -151,11 +182,19 @@ pub fn status_text(s: State) -> str {
     if s.error { return "Not a set. Pick again." }
     if s.mode == MODE_MULTI {
         let who = finder_name(s)
-        if s.flash == FLASH_SET {
-            if who.len() > 0u64 { return "Set! Point for $who" }
-            return "SET! Nice find"
-        }
-        if s.flash == FLASH_DEAL {
+        if s.flash == FLASH_SET || s.flash == FLASH_DEAL {
+            if s.last_award == SCORE_ONE_HINT {
+                if who.len() > 0u64 { return "Hinted set: 0.5 point for $who" }
+                return "Hinted set: 0.5 point"
+            }
+            if s.last_award == SCORE_MANY_HINTS {
+                if who.len() > 0u64 { return "Hinted set: no point for $who" }
+                return "Hinted set: no point"
+            }
+            if s.flash == FLASH_SET {
+                if who.len() > 0u64 { return "Set! Point for $who" }
+                return "SET! Nice find"
+            }
             if who.len() > 0u64 { return "Point for $who. Dealt 3 more" }
             return "No set here. Dealt 3 more"
         }
@@ -164,8 +203,12 @@ pub fn status_text(s: State) -> str {
             return "Wrong set. −1"
         }
     } else {
-        if s.flash == FLASH_SET { return "SET! Nice find" }
-        if s.flash == FLASH_DEAL { return "No set here. Dealt 3 more" }
+        if s.flash == FLASH_SET || s.flash == FLASH_DEAL {
+            if s.last_award == SCORE_ONE_HINT { return "Hinted set: 0.5 point" }
+            if s.last_award == SCORE_MANY_HINTS { return "Hinted set: no point" }
+            if s.flash == FLASH_SET { return "SET! Nice find" }
+            return "No set here. Dealt 3 more"
+        }
     }
     if s.flash == FLASH_HINT { return hint_text(s) }
     if s.game.phase == setgame.Phase.Finished {

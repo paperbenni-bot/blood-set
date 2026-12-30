@@ -78,6 +78,7 @@ pub struct Game {
     pub deck: Vec<Card> = []
     /// Board indices of the cards the player picked, in pick order.
     pub selected: Vec<u64> = []
+    /// Score in half-points: a clean set is 2 (1.0 point); hints can discount it in the app layer.
     pub sets: u64 = 0
     pub mistakes: u64 = 0
     pub hints: u64 = 0
@@ -213,7 +214,7 @@ pub fn Game.pick(mut g: Game, idx: u64) -> PickResult {
     let b = g.board[g.selected[1]]
     let c = g.board[g.selected[2]]
     if forms_set(a, b, c) {
-        g.sets += 1u64
+        g.sets += 2u64
         g.apply_found()
         g.selected.clear()
         .FoundSet

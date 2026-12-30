@@ -1,5 +1,5 @@
 /// Local Find-the-third leaderboards, one top 10 per round-length format:
-/// scores are ordered by correct answers (descending), then fewer misses, then faster time.
+/// scores (half-points) rank descending, then fewer misses, then faster time.
 namespace setui
 
 pub const LEADERBOARD_MAX: u64 = 10u64
@@ -7,6 +7,7 @@ pub const LEADERBOARD_MAX: u64 = 10u64
 @derive(Eq, std.Json)
 pub struct ScoreEntry {
     pub name: str = ""
+    /// Score in half-points (1.0 point = 2).
     pub score: u64 = 0u64
     pub misses: u64 = 0u64
     pub time_ns: u64 = 0u64

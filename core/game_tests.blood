@@ -156,7 +156,7 @@ test "a valid triple removes the cards, replaces them and counts a set" {
     assert g.pick(k) == setgame.PickResult.Selected
     assert g.pick(i) == setgame.PickResult.Selected
     assert g.pick(j) == setgame.PickResult.FoundSet
-    assert g.sets == 1u64
+    assert g.sets == 2u64
     assert g.mistakes == 0u64
     assert g.selected.len() == 0u64
     assert g.board.len() == before_board
@@ -186,15 +186,15 @@ test "playing by always taking the first set uses the whole deck and finishes" {
         let _ = g.pick(j)
         assert g.pick(k) == setgame.PickResult.FoundSet
         assert g.board.len() <= 21u64
-        assert g.board.len() + g.deck.len() + 3u64 * g.sets == 81u64
+        assert g.board.len() + g.deck.len() + 3u64 * (g.sets / 2u64) == 81u64
         steps += 1u64
     }
     assert g.phase == setgame.Phase.Finished
     assert g.deck.is_empty()
     assert g.find_set() is .None
     assert g.board.len() % 3u64 == 0u64
-    assert g.sets >= 20u64 && g.sets <= 27u64
-    assert g.board.len() + 3u64 * g.sets == 81u64
+    assert g.sets >= 40u64 && g.sets <= 54u64
+    assert g.board.len() + 3u64 * (g.sets / 2u64) == 81u64
 }
 
 test "a random simulation with mistakes and restarts stays consistent" {
@@ -213,7 +213,7 @@ test "a random simulation with mistakes and restarts stays consistent" {
         let result = g.pick(idx)
         if result == setgame.PickResult.Invalid { g.clear_selection() }
         if result == setgame.PickResult.FoundSet {
-            assert g.board.len() + g.deck.len() + 3u64 * g.sets == 81u64
+            assert g.board.len() + g.deck.len() + 3u64 * (g.sets / 2u64) == 81u64
         }
         assert g.board.len() <= 21u64
         assert g.selected.len() <= 3u64

@@ -22,6 +22,10 @@ pub fn reset(mut s: State, seed: u64) {
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
+    s.solved = 0u64
+    s.pending_award = SCORE_CLEAN
+    s.last_award = SCORE_CLEAN
+    s.nav_reverse = false
     s.penalty_ns = 0u64
     s.penalty_kind = PENALTY_NONE
     s.penalty_value = 0u64
@@ -118,18 +122,38 @@ fn apply_solo_penalty(mut s: State, now: u64) {
         s.penalty_value = TIME_PENALTY_SECS
         let _ = check_time_limit(mut s, now)
     } else if s.game.sets > 0u64 {
-        s.game.sets -= 1u64
+        // Lose one point (2 half-points) but never below zero; report what was actually lost.
+        let before = s.game.sets
+        s.game.sets = std.u64.saturating_sub(before, SCORE_CLEAN)
         s.penalty_kind = PENALTY_POINTS
-        s.penalty_value = 1u64
+        s.penalty_value = before - s.game.sets
     } else {
         s.penalty_kind = PENALTY_MISS
         s.penalty_value = 0u64
     }
 }
 
+/// In solo timed rounds each hint press costs 3 seconds. Multiplayer and count-limited
+/// rounds have no hint time cost (their hint cost is the devalued next find).
+fn apply_hint_time_penalty(mut s: State, now: u64) -> bool {
+    if s.mode == MODE_MULTI || limit_kind(s) != LIMIT_TIME { return false }
+    let limit = limit_time_ns(s)
+    let elapsed = live_elapsed_ns(s, now)
+    let left = if limit > elapsed { limit - elapsed } else { 0u64 }
+    let cut = std.num.min<u64>(HINT_TIME_PENALTY_SECS * 1_000_000_000u64, left)
+    s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+    s.penalty_kind = PENALTY_TIME
+    s.penalty_value = HINT_TIME_PENALTY_SECS
+    s.penalty_start_ns = now
+    s.penalty_no += 1u64
+    let _ = check_time_limit(mut s, now)
+    true
+}
+
 fn leave_home(mut s: State) {
     s.nav_stack.clear()
     s.screen = SCREEN_HOME
+    s.nav_reverse = true
     s.confirm = CONFIRM_NONE
     s.penalty_start_ns = 0u64
     s.penalty_kind = PENALTY_NONE
@@ -182,6 +206,18 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             let result = s.game.pick(idx)
             match result {
                 .FoundSet => {
+                    // Hinted finds are worth half a point for one hint and nothing for
+                    // two or more; Game.pick already added a clean set's 2 half-points.
+                    let award = if s.hint_stage == 0u64 {
+                        SCORE_CLEAN
+                    } else if s.hint_stage == 1u64 {
+                        SCORE_ONE_HINT
+                    } else {
+                        SCORE_MANY_HINTS
+                    }
+                    s.game.sets = std.u64.saturating_sub(s.game.sets, SCORE_CLEAN - award)
+                    s.pending_award = award
+                    s.last_award = award
                     s.error = false
                     s.hint_active = false
                     s.hint_stage = 0u64
@@ -229,12 +265,23 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
             if idx >= s.options.len() || option_eliminated(s, idx) { return move cmds }
             if idx == s.answer_idx {
-                s.game.sets += 1u64
+                let hints_used = eliminated_count(s)
+                let award = if hints_used == 0u64 {
+                    SCORE_CLEAN
+                } else if hints_used == 1u64 {
+                    SCORE_ONE_HINT
+                } else {
+                    SCORE_MANY_HINTS
+                }
+                s.game.sets += award
+                s.pending_award = award
+                s.last_award = award
+                s.solved += 1u64
                 s.error = false
                 s.chosen_wrong = -1
                 s.hint_active = false
                 s.hint_no += 1u64
-                let done = limit_kind(s) == LIMIT_CARDS && s.game.sets >= limit_value(s)
+                let done = limit_kind(s) == LIMIT_CARDS && s.solved >= limit_value(s)
                 if done {
                     s.elapsed_ns = live_elapsed_ns(s, now_ns())
                     finish_find_third(mut s, END_PUZZLES)
@@ -323,6 +370,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 target = s.nav_stack.pop() ?? SCREEN_HOME
             }
             s.screen = target
+            s.nav_reverse = true
             s.confirm = CONFIRM_NONE
         }
         .OpenWebsite => {
@@ -401,7 +449,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.screen == SCREEN_GAME && s.mode == MODE_MULTI && s.attribution_pending
                 && index < s.players.len() {
                 if s.attribution_mistake {
-                    s.players[index].sets -= 1i64
+                    s.players[index].sets -= SCORE_CLEAN.to_i64()
                     s.last_finder = index.to_i64()
                     s.attribution_pending = false
                     s.attribution_mistake = false
@@ -411,7 +459,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.flash_no += 1u64
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 } else {
-                    s.players[index].sets += 1i64
+                    s.players[index].sets += s.pending_award.to_i64()
                     s.last_finder = index.to_i64()
                     s.attribution_pending = false
                     s.attribution_mistake = false
@@ -440,9 +488,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.hint_active = false
                     s.flash = FLASH_HINT
                     s.flash_no += 1u64
+                    let now = now_ns()
+                    if apply_hint_time_penalty(mut s, now) {
+                        cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
+                    }
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 }
             } else {
+                // Only a hint that reveals something new costs time; repeating the full
+                // hint at stage 3 just refreshes the highlight for free.
+                let advanced = false
                 if s.hint_stage == 0u64 {
                     let found = s.game.hint()
                     if found is .Some(cards) {
@@ -454,6 +509,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         s.hint_no += 1u64
                         s.flash = FLASH_HINT
                         s.flash_no += 1u64
+                        advanced = true
                         cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                         cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
                     }
@@ -461,6 +517,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     if s.hint_stage < 3u64 {
                         s.hint_stage += 1u64
                         s.game.hints += 1u64
+                        advanced = true
                     }
                     s.hint_active = true
                     s.hint_no += 1u64
@@ -468,6 +525,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.flash_no += 1u64
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                     cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                }
+                if advanced {
+                    let now = now_ns()
+                    if apply_hint_time_penalty(mut s, now) {
+                        cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
+                    }
                 }
             }
         }

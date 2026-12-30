@@ -53,7 +53,7 @@ test "tapping three cards of a set through the scene removes it and counts it" {
         let .Some((x, y)) = card_center(w, idx) else { assert false; return }
         tap(mut w, mut st, x, y)
     }
-    assert st.game.sets == 1u64
+    assert st.game.sets == 2u64
     assert st.game.selected.is_empty()
     assert st.game.deck.len() == before_deck - 3u64
     assert st.game.board.len() == before_board
@@ -122,7 +122,7 @@ test "new game resets counters and reshuffles" {
         let .Some((x, y)) = card_center(w, idx) else { assert false; return }
         tap(mut w, mut st, x, y)
     }
-    assert st.game.sets == 1u64
+    assert st.game.sets == 2u64
     let old_seed = st.seed
     let old_no = st.game_no
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
@@ -131,13 +131,13 @@ test "new game resets counters and reshuffles" {
     tap(mut w, mut st, nx, ny)
     // New Game asks for confirmation first; Cancel keeps the game.
     assert st.confirm == setui.CONFIRM_NEW
-    assert st.game.sets == 1u64
+    assert st.game.sets == 2u64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let cancel_id = ui.key("root").child("confirm").child("panel").child("buttons").child("cancel")
     let .Some((cx, cy)) = center_of(w, cancel_id) else { assert false; return }
     tap(mut w, mut st, cx, cy)
     assert st.confirm == setui.CONFIRM_NONE
-    assert st.game.sets == 1u64
+    assert st.game.sets == 2u64
     assert st.seed == old_seed
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let .Some((nx2, ny2)) = center_of(w, new_id) else { assert false; return }
@@ -405,7 +405,9 @@ test "find-the-third counts mistakes, hints and correct completions" {
     let .Some((okx, oky)) = option_center(w, st.answer_idx) else { assert false; return }
     tap(mut w, mut st, okx, oky)
     assert st.game.sets == 1u64
+    assert st.solved == 1u64
     assert st.flash == setui.FLASH_SET
+    assert setui.status_text(st) == "Correct (hinted): 0.5 point"
     assert setui.eliminated_count(st) == 0u64
     assert st.options.len() == 6u64
     assert st.third == setgame.completion_card(st.pair_a, st.pair_b)

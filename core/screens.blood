@@ -57,7 +57,7 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
     let board = s.leaderboard.board(s.leaderboard_kind, s.leaderboard_value)
     let entries = board.entries
     let timed_board = s.leaderboard_kind == LIMIT_TIME
-    let screen_st = screen_in_style(mut v)
+    let screen_st = screen_in_style(mut v, s)
     v.col("leaderboard", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Start, style: screen_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             back_button(mut v, s)
@@ -78,10 +78,11 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
                     let e = entries[i]
                     let rank_color = if i == 0u64 { col_gold() } else { ink }
                     let rank_st = v.style(text_style(font_center(15.0, ui.FACE_BOLD), rank_color))
+                    let points = points_text_u(e.score)
                     let meta_text = if timed_board {
-                        "${e.score} solved · ${misses_text(e.misses)}"
+                        "$points · ${misses_text(e.misses)}"
                     } else {
-                        "${e.score} solved · ${misses_text(e.misses)} · ${time_text(e.time_ns)}"
+                        "$points · ${misses_text(e.misses)} · ${time_text(e.time_ns)}"
                     }
                     v.row("entry_$i", ui.Box {
                         w: .Fill, h: .Fixed(54.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(2.0, 0.0)
@@ -98,8 +99,8 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
                             v.text("meta", meta_text, meta_st)
                         }
                         v.col("score", ui.Box { w: .Hug, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                            v.text("v", "${e.score}", score_st)
-                            v.text("l", "SOLVED", small_label)
+                            v.text("v", score_text_u(e.score), score_st)
+                            v.text("l", "SCORE", small_label)
                         }
                     }
                     if i + 1u64 < entries.len() { hdivider(mut v, "sep_$i") }
@@ -194,7 +195,7 @@ pub fn options_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    let screen_st = screen_in_style(mut v)
+    let screen_st = screen_in_style(mut v, s)
     v.col("options", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start, style: screen_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             back_button(mut v, s)
@@ -249,6 +250,8 @@ pub fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
         bg: .Some(rgba(0xFF_FFFF, 0.085))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.32))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.42))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 16.0
@@ -268,14 +271,14 @@ pub fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    let screen_st = screen_in_style(mut v)
+    let screen_st = screen_in_style(mut v, s)
     v.col("setup", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start, style: screen_st }) { mut v =>
         v.row("setup_header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             back_button(mut v, s)
             v.text_box("title", "Players", .Fill, .Hug, title_style)
             v.text("count", "${s.players.len()}/${MAX_PLAYERS}", count_style)
         }
-        v.col("player_list", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Start, justify: .Start }) { mut v =>
+        v.col("player_list", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Start, justify: .Start }) { mut v =>
             for i in 0..s.players.len() {
                 let pid = s.players[i].id
                 let dot_st = v.style(ui.Style { bg: .Some(col_player(i)), radius: 5.0 })
@@ -300,23 +303,24 @@ pub fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
                 }
             }
         }
+        v.row("add_player", ui.Box {
+            w: .Fill, h: .Fixed(44.0), style: add_box, align: .Center, justify: .Center, gap: 7.0
+        }) { mut v =>
+            v.on_click(Msg.AddPlayer)
+            v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_PLUS))
+            v.text("l", "Add player", add_label)
+        }
         hdivider(mut v, "length_sep")
         length_picker(mut v, s, ink, quiet)
-        v.row("setup_buttons", ui.Box { w: .Fill, h: .Fixed(50.0), gap: 10.0 }) { mut v =>
-            v.row("add", ui.Box {
-                w: .Fill, h: .Fill, style: add_box, align: .Center, justify: .Center, gap: 7.0
-            }) { mut v =>
-                v.on_click(Msg.AddPlayer)
-                v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_PLUS))
-                v.text("l", "Add player", add_label)
-            }
-            v.row("start", ui.Box {
-                w: .Fill, h: .Fill, style: start_box, align: .Center, justify: .Center, gap: 7.0
-            }) { mut v =>
-                v.on_click(Msg.StartMultiGame)
-                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_PLAY))
-                v.text("l", "Start game", start_label)
-            }
+        v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+        }
+        v.row("start", ui.Box {
+            w: .Fill, h: .Fixed(52.0), style: start_box, align: .Center, justify: .Center, gap: 7.0
+        }) { mut v =>
+            v.on_click(Msg.StartMultiGame)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_PLAY))
+            v.text("l", "Start game", start_label)
         }
     }
 }
@@ -397,7 +401,7 @@ pub fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         pressed_opacity: .Some(0.68)
         radius: 10.0
     })
-    let screen_st = screen_in_style(mut v)
+    let screen_st = screen_in_style(mut v, s)
     v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 0.0, align: .Start, justify: .Start, style: screen_st }) { mut v =>
         v.row("brand", ui.Box {
             w: .Fill, h: .Hug, gap: 10.0, align: .Center,
@@ -405,6 +409,9 @@ pub fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         }) { mut v =>
             v.text("title", "SET", title_style)
             v.text("tag", "CARD GAME", tag_style)
+        }
+        v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
         }
         hdivider(mut v, "sep_top")
         v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
@@ -463,9 +470,6 @@ pub fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_REFRESH))
                 v.text("l", check_text, action_label)
             }
-        }
-        v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.decorative()
         }
         v.row("version", ui.Box {
             w: .Fill, h: .Fixed(34.0), style: version_box, align: .Center, justify: .Center

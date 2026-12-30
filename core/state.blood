@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.11.1"
+pub const APP_VERSION: str = "0.12.0"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -71,7 +71,12 @@ pub const PENALTY_TIME: u64 = 1u64
 pub const PENALTY_POINTS: u64 = 2u64
 pub const PENALTY_MISS: u64 = 3u64
 pub const TIME_PENALTY_SECS: u64 = 5u64
+pub const HINT_TIME_PENALTY_SECS: u64 = 3u64
 pub const PENALTY_ANIM_NS: u64 = 900_000_000u64
+/// Score is kept in half-points: clean find 1.0, one hint 0.5, two or more hints 0.
+pub const SCORE_CLEAN: u64 = 2u64
+pub const SCORE_ONE_HINT: u64 = 1u64
+pub const SCORE_MANY_HINTS: u64 = 0u64
 const PENALTY_FRAME_MS: i64 = 16
 
 @derive(Eq, Show)
@@ -115,7 +120,7 @@ pub enum Msg {
 pub struct Player {
     pub id: u64 = 0u64
     pub name: str = ""
-    /// Signed score: +1 for a found set, -1 for a wrong triple (can go negative).
+    /// Signed score in half-points: clean set +2, one-hint set +1, wrong triple -2.
     pub sets: i64 = 0i64
 }
 
@@ -139,6 +144,8 @@ pub struct State {
     pub screen: u64 = SCREEN_GAME
     /// Back stack for screen navigation (options, setup, leaderboard).
     pub nav_stack: Vec<u64> = []
+    /// True when the latest screen change was a Back/leave, so it animates downward.
+    pub nav_reverse: bool = false
     /// Set by tapping the home version label; the platform host opens `APP_URL` and clears it.
     pub open_url_requested: bool = false
     /// Mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`, `MODE_MULTI`).
@@ -152,9 +159,15 @@ pub struct State {
     pub multi_limit_value: u64 = FULL_CARDS_81
     /// Why the current round ended (`END_NONE` while playing).
     pub end_reason: u64 = END_NONE
+    /// Find-the-third puzzles completed (for count limits/progress), independent of score.
+    pub solved: u64 = 0u64
+    /// Value in half-points of the latest find / next multiplayer attribution, 0..=2.
+    pub pending_award: u64 = SCORE_CLEAN
+    pub last_award: u64 = SCORE_CLEAN
     /// Solo mistake penalty state: extra elapsed time (timed rounds) and the popup animation.
     pub penalty_ns: u64 = 0u64
     pub penalty_kind: u64 = PENALTY_NONE
+    /// Amount in the units of `penalty_kind`: seconds for time, half-points for points.
     pub penalty_value: u64 = 0u64
     pub penalty_start_ns: u64 = 0u64
     pub penalty_no: u64 = 0u64
@@ -287,6 +300,7 @@ fn navigate(mut s: State, target: u64) {
     if s.screen != target {
         s.nav_stack.push(s.screen)
         s.screen = target
+        s.nav_reverse = false
     }
     s.confirm = CONFIRM_NONE
 }
@@ -303,6 +317,7 @@ pub fn State.open_options(mut s: State, mode: u64) {
 pub fn State.open_leaderboard(mut s: State, kind: u64, value: u64) {
     if s.screen != SCREEN_LEADERBOARD {
         s.nav_stack.push(s.screen)
+        s.nav_reverse = false
     }
     s.screen = SCREEN_LEADERBOARD
     s.confirm = CONFIRM_NONE
@@ -355,6 +370,7 @@ fn start_multi(mut s: State, seed: u64) {
     s.mode = MODE_MULTI
     s.screen = SCREEN_GAME
     s.nav_stack.clear()
+    s.nav_reverse = false
     reset(mut s, seed)
 }
 
@@ -381,6 +397,7 @@ pub fn State.start_mode(mut s: State, mode: u64, seed: u64) {
     s.mode = if mode == MODE_FIND_THIRD { MODE_FIND_THIRD } else { MODE_FULL }
     s.screen = SCREEN_GAME
     s.nav_stack.clear()
+    s.nav_reverse = false
     reset(mut s, seed)
 }
 
@@ -430,8 +447,8 @@ pub fn round_progress(s: State, now: u64) -> f32 {
     let total = limit_value(s)
     if total == 0u64 { return 0.0 }
     if s.mode == MODE_FIND_THIRD {
-        if s.game.sets >= total { return 1.0 }
-        return s.game.sets.to_f32() / total.to_f32()
+        if s.solved >= total { return 1.0 }
+        return s.solved.to_f32() / total.to_f32()
     }
     let left = s.game.board.len() + s.game.deck.len()
     let done = if total > left { total - left } else { 0u64 }

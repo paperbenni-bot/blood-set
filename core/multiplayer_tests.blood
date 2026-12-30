@@ -14,8 +14,18 @@ test "multiplayer setup creates the player list and starts a shared game" {
     assert st.players.len() == 2u64
     assert st.players[0].name == "Player 1" && st.players[1].name == "Player 2"
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    // Add a third player, edit the first player's name, then remove the third.
-    let add_id = ui.key("root").child("main").child("setup").child("setup_buttons").child("add")
+    // Add player sits directly below the player list, not at the far bottom.
+    let add_id = ui.key("root").child("main").child("setup").child("add_player")
+    let list_id = ui.key("root").child("main").child("setup").child("player_list")
+    let start_id = ui.key("root").child("main").child("setup").child("start")
+    let .Some(list_row) = w.slab.shown.find(list_id) else { assert false; return }
+    let .Some(add_row) = w.slab.shown.find(add_id) else { assert false; return }
+    let .Some(start_row) = w.slab.shown.find(start_id) else { assert false; return }
+    let lr = w.slab.shown.presented[list_row]
+    let ar = w.slab.shown.presented[add_row]
+    let sr = w.slab.shown.presented[start_row]
+    assert ar.y >= lr.y + lr.h + 4.0 && ar.y <= lr.y + lr.h + 16.0
+    assert sr.y > ar.y + 100.0
     let .Some((ax, ay)) = center_of(w, add_id) else { assert false; return }
     tap(mut w, mut st, ax, ay)
     assert st.players.len() == 3u64
@@ -41,7 +51,7 @@ test "multiplayer setup creates the player list and starts a shared game" {
     assert st.players[0].name == "Alice"
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     // Start game: scores reset and the game screen shows the roster.
-    let start_id = ui.key("root").child("main").child("setup").child("setup_buttons").child("start")
+    let start_id = ui.key("root").child("main").child("setup").child("start")
     let .Some((sx, sy)) = center_of(w, start_id) else { assert false; return }
     tap(mut w, mut st, sx, sy)
     assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_MULTI
@@ -72,7 +82,7 @@ test "multiplayer asks who found the set and awards the point" {
         let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     }
     assert st.attribution_pending
-    assert st.game.sets == 1u64
+    assert st.game.sets == 2u64
     assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
     assert setui.status_text(st) == "Set found. Who was it?"
     // The whole screen is split into huge player zones; a tap on a corner of a
@@ -87,7 +97,7 @@ test "multiplayer asks who found the set and awards the point" {
     assert zr.w > 350.0 && zr.h > 400.0
     tap(mut w, mut st, zr.x + 12.0, zr.y + 12.0)
     assert !st.attribution_pending
-    assert st.players[0].sets == 1i64 && st.players[1].sets == 0i64
+    assert st.players[0].sets == 2i64 && st.players[1].sets == 0i64
     assert st.last_finder == 0i64
     assert st.flash == setui.FLASH_SET || st.flash == setui.FLASH_DEAL
     assert setui.status_text(st).contains("Alice")
@@ -124,7 +134,7 @@ test "multiplayer plays to the end, attributes every set and Play Again resets s
     }
     assert st.game.phase == setgame.Phase.Finished
     assert st.players[0].sets + st.players[1].sets == st.game.sets.to_i64()
-    assert st.game.sets >= 20u64
+    assert st.game.sets >= 40u64
     assert center_of(w, ui.key("root").child("over").child("panel").child("again")) is .Some(_)
     let .Some((ax, ay)) = center_of(w, ui.key("root").child("over").child("panel").child("again")) else { assert false; return }
     tap(mut w, mut st, ax, ay)
@@ -170,13 +180,13 @@ test "multiplayer wrong triple asks who picked it and subtracts a point" {
     assert zr.w > 350.0 && zr.h > 400.0
     tap(mut w, mut st, zr.x + 12.0, zr.y + 12.0)
     assert !st.attribution_pending && !st.attribution_mistake
-    assert st.players[0].sets == 0i64 && st.players[1].sets == -1i64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == -2i64
     assert st.last_finder == 1i64
     // The wrong selection clears immediately and the penalty status flashes.
     assert !st.error && st.game.selected.is_empty()
     assert st.flash == setui.FLASH_MISS
     assert setui.status_text(st).contains("−1") && setui.status_text(st).contains("Bob")
-    assert st.players[1].sets == -1i64
+    assert st.players[1].sets == -2i64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     // A later correct set brings the score back up from -1 to 0.
     let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
@@ -190,4 +200,39 @@ test "multiplayer wrong triple asks who picked it and subtracts a point" {
     tap(mut w, mut st, wx, wy)
     assert st.players[1].sets == 0i64
     assert st.players[0].sets == 0i64
+}
+
+test "setup fits six players with Add player under the list and Start at the bottom" {
+    let st = setui.State.new_home(46u64)
+    st.open_setup()
+    for _ in 0..4u64 {
+        let c = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut st, .AddPlayer, move c)
+    }
+    assert st.players.len() == setui.MAX_PLAYERS
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let setup = ui.key("root").child("main").child("setup")
+    let list = setup.child("player_list")
+    let add = setup.child("add_player")
+    let length = setup.child("length")
+    let start = setup.child("start")
+    let .Some(lr_row) = w.slab.shown.find(list) else { assert false; return }
+    let .Some(ar_row) = w.slab.shown.find(add) else { assert false; return }
+    let .Some(len_row) = w.slab.shown.find(length) else { assert false; return }
+    let .Some(sr_row) = w.slab.shown.find(start) else { assert false; return }
+    let lr = w.slab.shown.presented[lr_row]
+    let ar = w.slab.shown.presented[ar_row]
+    let lenr = w.slab.shown.presented[len_row]
+    let sr = w.slab.shown.presented[sr_row]
+    assert ar.y >= lr.y + lr.h + 4.0 && ar.y <= lr.y + lr.h + 16.0
+    assert lenr.y >= ar.y + ar.h + 4.0
+    assert sr.y > lenr.y + lenr.h
+    assert sr.y + sr.h < 860.0 - 4.0
+    for i in 0..st.players.len() {
+        let row = list.child("row_${st.players[i].id}")
+        assert center_of(w, row.child("name")) is .Some(_)
+    }
 }

@@ -110,7 +110,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         shadow_dy: 14.0
         shadow_alpha: 0.50
         fade_enter: true
-        enter_dy: 18.0
+        enter_dy: if s.nav_reverse { -18.0 } else { 18.0 }
         animate: true
         transition: .Curve(motion.POP.enter)
     })
@@ -185,7 +185,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         let text = ""
         for i in 0..s.players.len() {
             if i > 0u64 { text = "${text}  ·  " }
-            text = "${text}${s.players[i].name} ${s.players[i].sets}"
+            text = "${text}${s.players[i].name} ${score_text(s.players[i].sets)}"
         }
         text
     } else {
@@ -203,7 +203,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
             v.row("stats", ui.Box {
                 w: .Fill, h: .Fixed(54.0), gap: 0.0, align: .Center, justify: .SpaceBetween
             }) { mut v =>
-                over_stat(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+                over_stat(mut v, "sets", score_text_u(s.game.sets), "SCORE", ink, quiet)
                 divider(mut v, "osep1")
                 over_stat(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
                 divider(mut v, "osep2")
@@ -354,7 +354,7 @@ pub fn players_strip(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Col
     }
     let name_st = v.style(text_style(name_font, quiet))
     let score_st = v.style(text_style(font_center(14.5, ui.FACE_BOLD), ink))
-    let players_st = motion_in_style(mut v)
+    let players_st = motion_in_style(mut v, s)
     v.row("players", ui.Box {
         w: .Fill, h: .Fixed(34.0), gap: 0.0, align: .Center, justify: .SpaceBetween, style: players_st
     }) { mut v =>
@@ -369,7 +369,7 @@ pub fn players_strip(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Col
                     v.decorative()
                     v.text("name", s.players[i].name, name_st)
                 }
-                v.text("score", "${s.players[i].sets}", score_st)
+                v.text("score", score_text(s.players[i].sets), score_st)
             }
         }
     }
@@ -410,7 +410,7 @@ fn attribution_tile(mut v: ui.View<Msg>, s: State, index: u64, cols: u64, rows: 
         let kicker_text = if s.attribution_mistake { "WHO PICKED IT?" } else { "WHO FOUND IT?" }
         v.text("kicker", kicker_text, kicker_st)
         v.text_box("name", p.name, .Fill, .Hug, name_st)
-        v.text("score", "${p.sets} sets", score_st)
+        v.text("score", points_text(p.sets), score_st)
     }
 }
 
@@ -461,7 +461,7 @@ pub fn penalty_overlay(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color) {
     let label = if is_time {
         "−${s.penalty_value}s"
     } else if is_points {
-        "−${s.penalty_value}"
+        "−${score_text_u(s.penalty_value)}"
     } else {
         "MISS"
     }
