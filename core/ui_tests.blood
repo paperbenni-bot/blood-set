@@ -927,9 +927,8 @@ test "round length options set time or card limits before the game" {
     let c1 = ui.Cmds.new<setui.Msg>()
     let _ = setui.on(mut st3, .StartMode(setui.MODE_FULL), move c1)
     assert setui.limit_time_ns(st3) == 120_000_000_000u64
-    st3.started_ns = setui.now_ns() - 121_000_000_000u64
-    let c2 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut st3, .Tick(st3.game_no), move c2)
+    st3.started_ns = 0u64
+    assert setui.check_time_limit(mut st3, 121_000_000_000u64)
     assert st3.game.phase == setgame.Phase.Finished
     assert st3.end_reason == setui.END_TIME
     assert st3.elapsed_ns == 120_000_000_000u64
@@ -1062,9 +1061,8 @@ test "time limit ends find-the-third and IME score names can be saved" {
     assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FIND_THIRD
     st.game.sets = 4u64
     st.game.mistakes = 1u64
-    st.started_ns = setui.now_ns() - 121_000_000_000u64
-    let c2 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut st, .Tick(st.game_no), move c2)
+    st.started_ns = 0u64
+    assert setui.check_time_limit(mut st, 121_000_000_000u64)
     assert st.game.phase == setgame.Phase.Finished
     assert st.end_reason == setui.END_TIME
     assert st.elapsed_ns == 120_000_000_000u64

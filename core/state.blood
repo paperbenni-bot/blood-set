@@ -396,12 +396,13 @@ fn finish_find_third(mut s: State, reason: u64) {
     s.score_saved = false
 }
 
-/// End a timed round once the clock reaches the chosen limit.
-fn maybe_time_up(mut s: State, now: u64) {
-    if s.screen != SCREEN_GAME || s.game.phase != setgame.Phase.Playing { return }
+/// End a timed round once the clock reaches the chosen limit. Returns true when this
+/// call finished the round.
+pub fn check_time_limit(mut s: State, now: u64) -> bool {
+    if s.screen != SCREEN_GAME || s.game.phase != setgame.Phase.Playing { return false }
     let limit = limit_time_ns(s)
-    if limit == 0u64 { return }
-    if elapsed_ns(s, now) < limit { return }
+    if limit == 0u64 { return false }
+    if elapsed_ns(s, now) < limit { return false }
     s.elapsed_ns = limit
     s.game.clear_selection()
     s.error = false
@@ -413,6 +414,7 @@ fn maybe_time_up(mut s: State, now: u64) {
         s.game.phase = .Finished
         s.end_reason = END_TIME
     }
+    true
 }
 
 /// Update the Find-the-third score name from UTF-8 bytes (used by the Android IME bridge).
@@ -574,7 +576,7 @@ fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
 }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    maybe_time_up(mut s, now_ns())
+    let _ = check_time_limit(mut s, now_ns())
     match move msg {
         .Pick(idx) => {
             if s.screen != SCREEN_GAME || s.mode == MODE_FIND_THIRD || s.error || s.attribution_pending
