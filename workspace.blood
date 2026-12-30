@@ -1,5 +1,5 @@
 Workspace {
-    members: ["core", "app", "linux", "web", "tools/masks", "tools/icons"]
+    members: ["core", "app", "linux", "tools/masks", "tools/icons"]
     toolchain: "0.0.26"
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

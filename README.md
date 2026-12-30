@@ -10,10 +10,10 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Linux x86_64 binary](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64)
 · [Releases](https://github.com/paperbenni-bot/blood-set/releases)
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
-· [Web status page (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
+· [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
 > Status: v0.8.0. The game rules and UI are covered by 43 host tests (`blood test`), CI
-> builds and publishes the Android APK and Linux binary, and deploy the web page. The
+> builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
 > exercised on a phone here. The Linux updater is tested end to end under Xvfb.
@@ -152,7 +152,7 @@ layout and drawing code that ships in the Android APK. The states are produced b
   - **Android:** the signed `set-practice.apk` is downloaded into the app cache and handed
     to `PackageInstaller`; first use asks for Android's "install unknown apps" permission
     and then shows the system install dialog.
-  - **Web:** no updater (the page is static).
+  - The static website is just download links and `version.json`; there is no browser game.
 
 ## Install
 
@@ -168,8 +168,9 @@ adb shell am start -n io.github.paperbennibot.set/android.app.NativeActivity
 
 The app requests `INTERNET` (release check/download) and `REQUEST_INSTALL_PACKAGES`
 (installing an update). The game is a `NativeActivity` plus one native library; the only
-Java code is the small updater shim (`UpdateBridge`/`UpdateReceiver`) compiled into
-`classes.dex` to talk to `HttpURLConnection`, `org.json` and `PackageInstaller`.
+Java code is the small host shims (`UpdateBridge`/`UpdateReceiver` for `HttpURLConnection`,
+`org.json` and `PackageInstaller`, and `ImeBridge` for the soft keyboard) compiled into
+`classes.dex`.
 
 **Linux x86_64.** `set-practice-linux-x86_64` is a single self-contained executable
 (wgpu-native and the Blood runtime are linked in; it needs a Vulkan driver and the usual
@@ -186,26 +187,35 @@ The Linux updater writes its status/download to `$XDG_CACHE_HOME/set-practice` (
 otherwise the banner reports that the update failed. `SET_PRACTICE_UPDATE_API` can point
 the checker at a mirror or local test server.
 
-## Web: what is possible in Blood today
+## Website and `version.json`
 
-The browser page at [paperbenni-bot.github.io/blood-set](https://paperbenni-bot.github.io/blood-set/)
-is built from this repo by the `web` CI job.
+The website at [paperbenni-bot.github.io/blood-set](https://paperbenni-bot.github.io/blood-set/)
+is a plain static page deployed by the `site` CI job. It offers direct download links for
+the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
+[`version.json`](https://paperbenni-bot.github.io/blood-set/version.json):
 
-**The browser frontend is missing, by design, because Blood 0.0.26 cannot do it yet.**
-Blood compiles to WebAssembly, but it has no native browser host: no DOM, canvas, input
-or WebGPU bindings in Blood itself. Drawing and touching the game would require a
-JavaScript/DOM host, and this project deliberately ships **no JS/DOM frontend**. So the
-board, touch input and rendering are not available on the web until Blood gains a native
-browser backend; the page says so plainly.
+```json
+{
+  "version": "0.8.0",
+  "versionCode": 10,
+  "tag": "v0.8.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.8.0",
+  "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
+  "assets": {
+    "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
+    "linux_x86_64": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64"
+  }
+}
+```
 
-What does run there is the shared **Blood game logic** — the same `setgame` rules source
-as the Android and Linux builds — compiled to a 32 KB `set-practice.wasm`
-(`web/main.blood`, headless ABI: `start` self-check, `new_game`, `close_game`, `restart`,
-`board`, `selected`, `pick`, `hint`, `stats`). The only script on the page is
-`web/static/start.js` (~20 lines), the minimal shell that loads the wasm module, runs its
-initializers, calls `start()` and updates the status text. There are no vendored JS UI
-libraries, no DOM game elements and no JS game logic. When Blood can draw and route input
-on the web, this `set_core` UI can be wired to a real Blood browser host.
+`version.json` is generated from `app/AndroidManifest.xml` by `scripts/build-site.sh`, so
+it moves with each version bump and is handy for scripts, badges or simple update checks.
+The built-in app updaters still query the GitHub Releases API directly, because that is
+where the release assets and redirects live.
+
+There is **no browser build**: Blood 0.0.26 has no native browser frontend, and the project
+does not ship a JavaScript/DOM rewrite, so the old headless wasm package was removed. The
+game targets Android and Linux.
 
 ## How it is built
 
@@ -227,10 +237,7 @@ core/                    set_core — pure Blood, no FFI, host-testable
 tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
 tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
 third_party/lucide/      Lucide ISC License text
-web/                     set_web — shared game rules compiled to wasm32-unknown-unknown
-  main.blood             headless wasm ABI + start() self-check
-  static/index.html      page that declares the missing browser frontend
-  static/start.js        the only script: minimal shell to start the wasm module
+site/index.html          static download page (no JavaScript) deployed to GitHub Pages
 app/                     set_android — the Android NativeActivity package
   main.blood             AndroidApp.h exports + updater check/install hooks on top of ui.android
   package.blood          ffi link: Blood ui deps + the C23 host sources
@@ -243,12 +250,12 @@ linux/                   set_linux — native desktop window + background auto-u
   main.blood             window loop, 500 ms tick, background updater worker, install/restart
   updater.blood          GitHub release check, manual-check requests, download, replace, respawn
 scripts/build-apk.sh     Blood cdylib + javac/d8 -> aapt2 -> zipalign -> apksigner
-scripts/build-web.sh     Blood wasm cdylib + static shell -> dist/web/
+scripts/build-site.sh    manifest version -> dist/site/{index.html,version.json}
 scripts/gen-symbol-masks.sh   regenerate core/symbol_masks.blood (needs pkg/svg)
 scripts/gen-icon-masks.sh     regenerate core/icon_masks.blood (needs pkg/svg)
 scripts/linux-clang      BLOOD_CC wrapper that enables the wgpu-native renderer
 screenshots/             offscreen renders of the game states (see above)
-.github/workflows/android.yml   CI: test, build APK + Linux + web, publish releases, deploy Pages
+.github/workflows/android.yml   CI: test, build APK + Linux + site, publish releases, deploy Pages
 ```
 
 - **Blood side (`set_core`).** The whole UI is a `draw(State, ui.View<Msg>)` function and
@@ -312,21 +319,18 @@ updater and are deterministic. Install only the static archive
 shared library beside the archive would be preferred and the binary would then need it at
 run time.
 
-## Web build
+## Website build
 
-Needs Blood 0.0.26 and LLVM 19's `wasm-ld` (`apt-get install lld-19`; or set
-`BLOOD_WASM_LD`):
+No toolchain is needed beyond bash/sed (and Python for the optional JSON check):
 
 ```sh
-./scripts/build-web.sh
-# -> dist/web/{index.html,start.js,set-practice.wasm}
-python3 -m http.server --directory dist/web 8000
+./scripts/build-site.sh
+# -> dist/site/{index.html,version.json}
+python3 -m http.server --directory dist/site 8000
 ```
 
-`scripts/build-web.sh` runs `blood build set_web --cdylib --target wasm32-unknown-unknown`
-and copies the static shell. The wasm module has no imports; `start()` runs a deterministic
-rules self-check in Wasm, and the game-logic exports are documented at the top of
-`web/main.blood`.
+`--headless-render` screenshots and native Linux previews are covered above; there is no
+WebAssembly build target in the workspace anymore.
 
 ## CI and releases
 
@@ -341,10 +345,10 @@ rules self-check in Wasm, and the game-logic exports are documented at the top o
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
   `set-practice-linux-x86_64`; checks it has no `libwgpu_native.so` dependency and
   smoke-tests it with an offscreen render; uploads the `set-practice-linux` artifact.
-- **`web` job:** installs `lld-19` and Blood 0.0.26, builds the wasm module with
-  `scripts/build-web.sh`, smoke-tests the self-check/ABI with Node, and on `main` uploads
-  `dist/web` as the GitHub Pages artifact.
-- **`deploy-pages` job:** on pushes to `main`, deploys that artifact to GitHub Pages
+- **`site` job:** runs `scripts/build-site.sh`, checks `version.json` parses and
+  `index.html` has no unresolved placeholders, and on `main` uploads `dist/site` as the
+  GitHub Pages artifact.
+- **`deploy-pages` job:** on pushes to `main`, deploys that static site to GitHub Pages
   (`https://paperbenni-bot.github.io/blood-set/`; Pages uses the workflow build type).
 - **`publish` job:** on pushes to `main` or `v*` tags it attaches both native artifacts to
   a release.
@@ -457,8 +461,8 @@ there has a few potholes worth knowing about.
 
 - **No browser host in Blood.** `ui.web` is a Blood surface adapter plus ~120 KB of
   JavaScript renderer/DOM host; there is no native Blood browser drawing/input layer.
-  Without a JS/DOM frontend, web rendering is simply not possible in 0.0.26, so this repo
-  ships only a headless wasm rules module and a minimal JS shell and says so on the page.
+  Without a JS/DOM frontend, browser rendering is not possible in 0.0.26, so this repo
+  ships no browser game at all — only a static download site and `version.json`.
 - **`pkg/http` at 0.0.26 needs redirect handling and a large body cap.** `ClientFetch` is
   single-hop, so the updater uses `execute_with_redirects`; the default 8 MiB response cap
   is smaller than the ~8.8 MB Linux binary, so the asset request raises it explicitly.
@@ -521,8 +525,8 @@ The game and app code in this repository are MIT licensed (see `LICENSE`).
 `ui_icons.h` and `mac/ui_types.h` headers are from [anomalyco/blood](https://github.com/anomalyco/blood)
 under the MIT licence (see `app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
 carries small local patches for safe-area insets and the auto-updater bridge (documented in
-`app/android/HOST_PATCH.md`). The web page shell (`web/static/`) and the Android updater
-Java shim (`app/android/java/`) are original code in this repo under the same MIT licence.
+`app/android/HOST_PATCH.md`). The static site (`site/`) and the Android Java host shims
+(`app/android/java/`) are original code in this repo under the same MIT licence.
 The vendored icon geometry in `tools/icons/` and the generated `core/icon_masks.blood`
 are from [Lucide](https://lucide.dev) under the ISC License (see `third_party/lucide/LICENSE`).
 The app is built with Blood's `ui`, `ui.tokens`, `ui.android`, `motion`, `svg` (build-time
