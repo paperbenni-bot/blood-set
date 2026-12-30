@@ -13,7 +13,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.9.0. The game rules and UI are covered by 47 host tests (`blood test`), CI
+> Status: v0.10.0. The game rules and UI are covered by 48 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -51,7 +51,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
   &nbsp;
   <img src="screenshots/game-over.png" width="23%" alt="Game over panel with the final stats">
   &nbsp;
-  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt and saved leaderboard button">
+  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt and Leaderboard button">
 </p>
 <p align="center">
   <img src="screenshots/update.png" width="40%" alt="Update banner at the top with an Install button">
@@ -69,26 +69,33 @@ layout and drawing code that ships in the Android APK. The states are produced b
 - **Timed or card-limited rounds, chosen before you start.** Every mode goes through a
   small pre-game options screen (Multiplayer shares it with the player setup). Choose a
   time limit (2, 5 or 10 minutes) or a count limit: a 27, 54 or 81-card deck for Full game
-  and Multiplayer, or 10, 20 or 30 puzzles for Find the third. Full game still deals 12
-  cards face up and deals 3 more when the table has no set; with the 81-card default the
-  round ends when the deck is empty and no set is left, while timed rounds end with
-  “Time's up!” at zero.
+  and Multiplayer, or 10, 20 or 30 puzzles for Find the third. Timed rounds show a
+  countdown clock (`LEFT`) and fill a thin progress bar under the top bar as time passes;
+  count-limited rounds keep an elapsed clock and the same progress bar fills as cards or
+  puzzles are completed. Full game still deals 12 cards face up and deals 3 more when the
+  table has no set; with the 81-card default the round ends when the deck is empty and no
+  set is left, while timed rounds end with “Time's up!” at zero.
 - **Set rules in the type system.** A card is a base-3 code: shape (diamond, oval,
   squiggle), colour (red, green, purple), shading (solid, striped, open), count (1–3).
   Three cards form a set when every attribute sums to 0 mod 3.
 - **Home menu and modes.** The app opens on a home menu with three modes:
   **Full game** (the shared Set table below), **Find the third** (two cards of a set are
-  given; pick the one completing card from six options — correct answers advance to a
+  given; pick the one completing card from six options, correct answers advance to a
   fresh pair, wrong picks count a miss and clear, and the round ends at the chosen puzzle
   or time limit) and **Multiplayer** (local shared-table play, below). The home menu also
-  links to the saved **Leaderboard** and the manual update check.
-- **Find-the-third top 10 leaderboard.** Scores are correct answers, with fewer misses and
-  then a faster time as tie-breakers. When a finished round would enter the top 10 (and
-  the score is above zero) the game-over panel asks for a name — prefilled with the last
-  name you used, editable in the normal text field — and saves it with **Save**. The top
-  10 list is viewable from home, the Find-the-third options screen and the game-over
-  panel. Leaderboard, last score name and round-length preferences are persisted locally:
-  on Android through the C host in the app's private internal storage (`profile.json`, no
+  links to the saved **Leaderboard** and the manual update check, and shows the installed
+  **Version** at the bottom so a missing update is obvious. It is a plain list with
+  separators rather than a stack of boxed cards.
+- **Per-format Find-the-third top 10 leaderboards.** Each round-length format (2, 5 or
+  10 minutes; 10, 20 or 30 puzzles) has its own independent top 10, so timed and
+  puzzle-count scores are never compared. Scores are correct answers, with fewer misses
+  and then a faster time as tie-breakers. When a finished round would enter its format's
+  top 10 (and the score is above zero) the game-over panel asks for a name, prefilled
+  with the last name you used and editable in the normal text field, then saves it with
+  **Save**. The leaderboard screen has format chips and is reachable from home, the
+  Find-the-third options screen and the game-over panel; it opens on the round's format.
+  Leaderboards, last score name and round-length preferences are persisted locally: on
+  Android through the C host in the app's private internal storage (`profile.json`, no
   extra Java), on Linux in `$XDG_CACHE_HOME/set-practice/profile.json` (usually
   `~/.cache/set-practice/profile.json`).
 - **Multiplayer (2–6 players, shared table).** Choosing Multiplayer opens a setup screen
@@ -106,7 +113,7 @@ layout and drawing code that ships in the Android APK. The states are produced b
   animation — the three cards snap red, shrink and tilt in alternating directions with a
   POP spring while the status says “Wrong set!” — and only then do the full-screen zones
   ask “WHO PICKED IT?”. Tapping your zone subtracts one point from your score (signed,
-  so it can go negative), clears the wrong selection, flashes “Wrong set — −1 for
+  so it can go negative), clears the wrong selection, flashes “Wrong set. −1 for
   <name>” and ticks the total MISSES counter. New Game and Play Again reset all player
   scores but keep the roster; hints, misses and the clock are table-wide.
 - **Mobile text entry for names.** On Android, tapping a player-name field or the
@@ -121,24 +128,31 @@ layout and drawing code that ships in the Android APK. The states are produced b
   activity uses `adjustResize`. This exists because the vendored `NativeActivity` host
   has no `InputConnection` of its own.
 - **Leaving asks too.** The back/menu button in the game (and system Back / Escape on
-  Android and Linux) opens the same kind of confirmation, “Leave this game? — Stay /
-  Leave”, so an in-progress round is never discarded silently. A finished game has no
+  Android and Linux) opens the same kind of confirmation, “Leave this game?” with Stay /
+  Leave, so an in-progress round is never discarded silently. A finished game has no
   progress to lose, so Back from the game-over panel returns to the menu directly. On the
   home menu, unhandled system Back exits the app.
-- **Compact top bar.** In-game there is no persistent title header: one slim row has the
-  menu button and four stats separated by thin dividers instead of individual chips/cards,
-  freeing ~60 pt of vertical space for cards.
+- **Compact top bar and progress bar.** In-game there is no persistent title header: one
+  slim row has the menu button and four stats separated by thin dividers instead of
+  individual chips/cards, with a thin full-width progress bar directly below it (timed
+  rounds fill it with time used; card/puzzle rounds fill it with cards or puzzles
+  completed).
 - **Rolling clock.** The time stat is a fixed-width `MM:SS` display whose changed digits
   roll vertically on a clipped wheel (old digit slides up and out, new digit slides up
   from below with a soft edge fade) and settles with an ease-out curve; reduced-motion
-  snaps the values.
+  snaps the values. Timed rounds count down (`LEFT`) from the chosen limit, while
+  count-limited rounds show elapsed time (`TIME`).
 - **In-game feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
   three extra cards were dealt).
-- **Higher-contrast, clearly layered UI.** Secondary text is brighter, surfaces and
-  borders are stronger, icons use brighter tints (including a gold Lucide trophy for
-  leaderboards), and full-screen overlays (game over, confirmations, attribution zones)
-  sit on darker backdrops so the modal layer clearly wins over the dimmed screen below.
+- **Higher-contrast, cleaner Android-style UI.** Secondary text is brighter, icons use
+  brighter tints (including a gold Lucide trophy for leaderboards), and full-screen
+  overlays (game over, confirmations, attribution zones) sit on darker backdrops so the
+  modal layer wins over the dimmed screen below. Mode lists, leaderboard entries and
+  setup/options sections use flat rows and thin separators instead of wrapping every
+  section in a bordered card; the game-over stats use a separator row too. Duplicate copy
+  (home subtitle, repeated score prompts, setup/length summaries and “how it works”
+  cards) was removed, and em dashes were replaced with normal punctuation in UI text.
 - **Hints nudge instead of solving.** In **Full game** hints are progressive: the first
   press outlines just one card of a set (status: “one blue card is part of a set”), the
   second press adds the second card, and the third press reveals the set — the hint level
@@ -146,7 +160,7 @@ layout and drawing code that ships in the Android APK. The states are produced b
   wrong option at a time (faded card with an ×; tapping it does nothing), leaving the
   player to finish the deduction.
 - **New Game asks first.** The New Game button opens a confirmation panel ("Start a new
-  game?" — Cancel / New Game) so an accidental tap does not wipe the round; Play Again on
+  game?" with Cancel / New Game) so an accidental tap does not wipe the round; Play Again on
   the game-over panel still starts immediately.
 - **Manual update check.** The home menu has a **Check for updates** button with a
   refresh icon. It starts an immediate background check (not just the automatic startup
@@ -226,10 +240,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.9.0",
-  "versionCode": 11,
-  "tag": "v0.9.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.9.0",
+  "version": "0.10.0",
+  "versionCode": 12,
+  "tag": "v0.10.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.10.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -253,7 +267,7 @@ game targets Android and Linux.
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
   game_tests.blood       13 unit tests (rules, deck, random play-out, restarts, find-third)
-  leaderboard.blood      top-10 ScoreEntry/Leaderboard ranking and insertion
+  leaderboard.blood      per-format top-10 ScoreBoard/Leaderboard ranking and insertion
   state.blood            State, Msg, update (modes, limits, confirmation, clock), profile, snapshot/restore
   theme.blood            colours, fonts and text styles
   layout.blood           grid fitting, clock digits/progress, status text/token, banner visibility
@@ -263,7 +277,7 @@ core/                    set_core — pure Blood, no FFI, host-testable
   icons.blood            Lucide icon slots, tints and mask -> texture upload
   icon_masks.blood       generated by tools/icons: 14 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
-  ui_tests.blood         31 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         32 headless UI tests (real scene, fake shell + text)
   updater_tests.blood    3 updater/version tests
 tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
 tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
@@ -396,7 +410,7 @@ WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (47 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (48 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -414,7 +428,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.9.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.10.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -450,7 +464,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 47 tests, all on the host, no Android tools or GPU needed
+blood test     # 48 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -464,7 +478,8 @@ game-over panel, checks the grid fit and safe-area padding, checks the generated
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
 progressive-hint/correct flow, the round-length option screens and card/time limits, the
-Find-the-third top-10 prompt and saved score, the leaderboard/profile round-trip, the
+Find-the-third top-10 prompt and saved score, per-format leaderboard isolation and
+profile round-trip, countdown clock and progress helpers, home version label, the
 full-game 1→2→3 card hint stages, the New Game and Leave confirmation cancel/confirm
 paths (including Escape/Back), the multiplayer setup (add/remove/edit player fields,
 start), who-found/wrong-triple attribution (full-screen zone grid, corner taps, the

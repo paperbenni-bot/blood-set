@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.9.0"
+pub const APP_VERSION: str = "0.10.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -95,6 +95,7 @@ pub enum Msg {
     CheckUpdate
     PollUpdate(u64)
     OpenLeaderboard
+    SelectLeaderboard { kind: u64, value: u64 }
     SetScoreName { value: str }
     SaveScore
 }
@@ -136,9 +137,15 @@ pub struct State {
     pub multi_limit_value: u64 = FULL_CARDS_81
     /// Why the current round ended (`END_NONE` while playing).
     pub end_reason: u64 = END_NONE
-    /// Local Find-the-third top 10 and the name used for the next qualifying score.
+    /// Local Find-the-third top-10 boards, split by round-length format.
     pub leaderboard: Leaderboard = Leaderboard {}
+    /// Format currently shown on the leaderboard screen.
+    pub leaderboard_kind: u64 = LIMIT_CARDS
+    pub leaderboard_value: u64 = THIRD_PUZZLES_20
     pub score_name: str = "Player"
+    /// Format and result of the finished Find-the-third round awaiting a score decision.
+    pub score_kind: u64 = LIMIT_CARDS
+    pub score_value: u64 = THIRD_PUZZLES_20
     pub score_qualifies: bool = false
     pub score_saved: bool = false
     pub score_rank: u64 = 0u64
@@ -277,9 +284,13 @@ pub fn State.open_options(mut s: State, mode: u64) {
     s.attribution_mistake = false
 }
 
-pub fn State.open_leaderboard(mut s: State) {
+pub fn State.open_leaderboard(mut s: State, kind: u64, value: u64) {
     s.screen = SCREEN_LEADERBOARD
     s.confirm = CONFIRM_NONE
+    if valid_limit(MODE_FIND_THIRD, kind, value) {
+        s.leaderboard_kind = kind
+        s.leaderboard_value = value
+    }
 }
 
 fn next_puzzle(mut s: State) {
@@ -349,6 +360,10 @@ fn reset(mut s: State, seed: u64) {
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
+    let active_kind = limit_kind(s)
+    let active_value = limit_value(s)
+    s.score_kind = active_kind
+    s.score_value = active_value
     if s.mode == MODE_MULTI {
         for i in 0..s.players.len() { s.players[i].sets = 0i64 }
     }
@@ -356,8 +371,9 @@ fn reset(mut s: State, seed: u64) {
     s.flash_no += 1u64
     s.hint_no += 1u64
     s.game_no += 1u64
-    s.clock_secs = 0u64
-    s.clock_prev_secs = 0u64
+    let start_clock = if active_kind == LIMIT_TIME { active_value } else { 0u64 }
+    s.clock_secs = start_clock
+    s.clock_prev_secs = start_clock
     s.clock_start_ns = 0u64
     s.clock_anim_no += 1u64
     if s.mode == MODE_FIND_THIRD {
@@ -385,14 +401,16 @@ fn finish_find_third(mut s: State, reason: u64) {
     s.hint_active = false
     let trimmed = std.text.trim(s.score_name)
     if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
+    s.score_kind = limit_kind(s)
+    s.score_value = limit_value(s)
     let entry = ScoreEntry {
         name: "${s.score_name}",
         score: s.game.sets,
         misses: s.game.mistakes,
         time_ns: s.elapsed_ns,
     }
-    s.score_rank = s.leaderboard.rank_for(entry)
-    s.score_qualifies = s.leaderboard.qualifies(entry)
+    s.score_rank = s.leaderboard.rank_for(s.score_kind, s.score_value, entry)
+    s.score_qualifies = s.leaderboard.qualifies(s.score_kind, s.score_value, entry)
     s.score_saved = false
 }
 
@@ -452,8 +470,11 @@ pub fn apply_profile(mut s: State, bytes: [u8]) {
     let text = std.text.from_utf8_slice(bytes) ?? ""
     if text.len() == 0u64 { return }
     let p: Profile = std.json.decode<Profile>(text) ?? return
-    p.leaderboard.entries.truncate(LEADERBOARD_MAX)
-    s.leaderboard = p.leaderboard
+    let boards = p.leaderboard
+    for i in 0..boards.boards.len() {
+        boards.boards[i].entries.truncate(LEADERBOARD_MAX)
+    }
+    s.leaderboard = boards
     if p.score_name.len() > 0u64 && p.score_name.len() <= 64u64 {
         s.score_name = "${p.score_name}"
     }
@@ -495,6 +516,42 @@ pub fn State.tick_due(s: State) -> Option<u64> {
 pub fn elapsed_ns(s: State, now_ns: u64) -> u64 {
     if s.game.phase == setgame.Phase.Finished { return s.elapsed_ns }
     if now_ns > s.started_ns { now_ns - s.started_ns } else { 0u64 }
+}
+
+/// Seconds shown in the top-bar clock: remaining time for timed rounds (rounded up,
+/// so a 2:00 round shows 2:00 for its first second), elapsed seconds otherwise.
+pub fn clock_display_secs(s: State, now: u64) -> u64 {
+    let elapsed = elapsed_ns(s, now)
+    if limit_kind(s) == LIMIT_TIME {
+        let limit = limit_time_ns(s)
+        if elapsed >= limit { return 0u64 }
+        return (limit - elapsed + 999_999_999u64) / 1_000_000_000u64
+    }
+    elapsed / 1_000_000_000u64
+}
+
+/// How far the current round has progressed, 0..1:
+/// timed rounds use elapsed / limit; Find-the-third count rounds use solved / limit;
+/// Full game/Multiplayer count rounds use cards consumed / chosen deck size.
+pub fn round_progress(s: State, now: u64) -> f32 {
+    if s.screen != SCREEN_GAME { return 0.0 }
+    if limit_kind(s) == LIMIT_TIME {
+        let limit = limit_time_ns(s)
+        if limit == 0u64 { return 0.0 }
+        let elapsed = elapsed_ns(s, now)
+        if elapsed >= limit { return 1.0 }
+        return elapsed.to_f32() / limit.to_f32()
+    }
+    let total = limit_value(s)
+    if total == 0u64 { return 0.0 }
+    if s.mode == MODE_FIND_THIRD {
+        if s.game.sets >= total { return 1.0 }
+        return s.game.sets.to_f32() / total.to_f32()
+    }
+    let left = s.game.board.len() + s.game.deck.len()
+    let done = if total > left { total - left } else { 0u64 }
+    if done >= total { return 1.0 }
+    done.to_f32() / total.to_f32()
 }
 
 /// Clamp a platform updater wire stage (Android event 201 `a`) to a valid stage.
@@ -561,7 +618,7 @@ fn leave_home(mut s: State) {
 /// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
 fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
     if s.screen != SCREEN_GAME { return }
-    let target = elapsed_ns(s, now) / 1_000_000_000u64
+    let target = clock_display_secs(s, now)
     if target == s.clock_secs { return }
     s.clock_prev_secs = s.clock_secs
     s.clock_secs = target
@@ -723,10 +780,19 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
         .OpenLeaderboard => {
-            if s.screen == SCREEN_HOME || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD
-                || (s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
-                    && s.game.phase == setgame.Phase.Finished) {
-                s.open_leaderboard()
+            if s.screen == SCREEN_OPTIONS && s.mode == MODE_FIND_THIRD {
+                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
+            } else if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished {
+                s.open_leaderboard(s.score_kind, s.score_value)
+            } else if s.screen == SCREEN_HOME || s.screen == SCREEN_LEADERBOARD {
+                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
+            }
+        }
+        .SelectLeaderboard { kind, value } => {
+            if s.screen == SCREEN_LEADERBOARD && valid_limit(MODE_FIND_THIRD, kind, value) {
+                s.leaderboard_kind = kind
+                s.leaderboard_value = value
             }
         }
         .SetScoreName { value } => {
@@ -747,8 +813,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     misses: s.game.mistakes,
                     time_ns: s.elapsed_ns,
                 }
-                if s.leaderboard.qualifies(entry) {
-                    let rank = s.leaderboard.add(entry)
+                if s.leaderboard.qualifies(s.score_kind, s.score_value, entry) {
+                    let rank = s.leaderboard.add(s.score_kind, s.score_value, entry)
                     s.score_rank = rank
                     s.score_saved = true
                     s.score_name = "${name}"
@@ -939,29 +1005,44 @@ pub fn demo_state(seed: u64, name: str) -> State {
     if name == "leaderboard" {
         let s = State.new_home(seed)
         let rows: [ScoreEntry; 8] = [
-            ScoreEntry { name: "Alice", score: 14u64, misses: 1u64, time_ns: 298_000_000_000u64 },
-            ScoreEntry { name: "Bob", score: 12u64, misses: 0u64, time_ns: 300_000_000_000u64 },
-            ScoreEntry { name: "Zoë", score: 11u64, misses: 2u64, time_ns: 297_000_000_000u64 },
-            ScoreEntry { name: "Mika", score: 10u64, misses: 1u64, time_ns: 280_000_000_000u64 },
-            ScoreEntry { name: "Sam", score: 9u64, misses: 3u64, time_ns: 299_000_000_000u64 },
-            ScoreEntry { name: "Rin", score: 8u64, misses: 0u64, time_ns: 302_000_000_000u64 },
-            ScoreEntry { name: "Ada", score: 7u64, misses: 1u64, time_ns: 299_000_000_000u64 },
-            ScoreEntry { name: "Liv", score: 6u64, misses: 2u64, time_ns: 245_000_000_000u64 },
+            ScoreEntry { name: "Alice", score: 18u64, misses: 1u64, time_ns: 148_000_000_000u64 },
+            ScoreEntry { name: "Bob", score: 17u64, misses: 0u64, time_ns: 190_000_000_000u64 },
+            ScoreEntry { name: "Zoë", score: 16u64, misses: 2u64, time_ns: 162_000_000_000u64 },
+            ScoreEntry { name: "Mika", score: 15u64, misses: 1u64, time_ns: 175_000_000_000u64 },
+            ScoreEntry { name: "Sam", score: 14u64, misses: 3u64, time_ns: 199_000_000_000u64 },
+            ScoreEntry { name: "Rin", score: 13u64, misses: 0u64, time_ns: 201_000_000_000u64 },
+            ScoreEntry { name: "Ada", score: 12u64, misses: 1u64, time_ns: 189_000_000_000u64 },
+            ScoreEntry { name: "Liv", score: 11u64, misses: 2u64, time_ns: 145_000_000_000u64 },
         ]
-        for i in 0..rows.len() { let _ = s.leaderboard.add(rows[i].clone()) }
+        for i in 0..rows.len() {
+            let _ = s.leaderboard.add(LIMIT_CARDS, THIRD_PUZZLES_20, rows[i].clone())
+        }
+        let timed: [ScoreEntry; 3] = [
+            ScoreEntry { name: "Mika", score: 12u64, misses: 0u64, time_ns: 300_000_000_000u64 },
+            ScoreEntry { name: "Bob", score: 10u64, misses: 1u64, time_ns: 300_000_000_000u64 },
+            ScoreEntry { name: "Zoë", score: 9u64, misses: 2u64, time_ns: 300_000_000_000u64 },
+        ]
+        for i in 0..timed.len() {
+            let _ = s.leaderboard.add(LIMIT_TIME, LIMIT_TIME_5_MIN, timed[i].clone())
+        }
         s.score_name = "Alice"
+        s.leaderboard_kind = LIMIT_CARDS
+        s.leaderboard_value = THIRD_PUZZLES_20
         s.screen = SCREEN_LEADERBOARD
         return s
     }
     if name == "third_over" {
         let s = State.new(seed)
+        s.third_limit_kind = LIMIT_TIME
+        s.third_limit_value = LIMIT_TIME_2_MIN
         s.start_mode(MODE_FIND_THIRD, seed)
         s.game.sets = 7u64
         s.game.mistakes = 2u64
         s.game.hints = 1u64
         s.elapsed_ns = 83_000_000_000u64
-        s.clock_secs = 83u64
-        s.clock_prev_secs = 83u64
+        // Countdown display for a 2:00 round that ended at 1:23: 0:37 left.
+        s.clock_secs = 37u64
+        s.clock_prev_secs = 37u64
         finish_find_third(mut s, END_TIME)
         return s
     }

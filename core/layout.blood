@@ -121,14 +121,10 @@ pub fn count_section_label(mode: u64) -> str {
     if mode == MODE_FIND_THIRD { "PUZZLES" } else { "CARDS" }
 }
 
-/// Short one-line description of the selected round length for the options screen.
-pub fn limit_summary(s: State) -> str {
-    if limit_kind(s) == LIMIT_TIME {
-        let mins = limit_value(s) / 60u64
-        return "$mins minute time limit"
-    }
-    if s.mode == MODE_FIND_THIRD { return "${limit_value(s)} puzzles" }
-    return "${limit_value(s)}-card deck"
+/// Label for a round-length format, e.g. "5 min", "20 puzzles" or "54 cards".
+pub fn format_label(mode: u64, kind: u64, value: u64) -> str {
+    if kind == LIMIT_TIME { return time_choice_label(value) }
+    count_choice_label(mode, value)
 }
 
 pub fn status_text(s: State) -> str {
@@ -137,7 +133,7 @@ pub fn status_text(s: State) -> str {
             if s.end_reason == END_TIME { return "Time's up!" }
             return "Round complete!"
         }
-        if s.error { return "Not the third card — try again" }
+        if s.error { return "Not the third card. Try again." }
         if s.flash == FLASH_SET { return "Correct! Next pair" }
         if s.flash == FLASH_HINT {
             let n = eliminated_count(s)
@@ -147,16 +143,16 @@ pub fn status_text(s: State) -> str {
         return "Which card completes the set?"
     }
     if s.mode == MODE_MULTI && s.attribution_pending {
-        if s.attribution_mistake { return "Wrong set — who picked it?" }
-        return "Set found — who was it?"
+        if s.attribution_mistake { return "Wrong set. Who picked it?" }
+        return "Set found. Who was it?"
     }
     if s.mode == MODE_MULTI && s.attribution_wait {
         return "Wrong set!"
     }
     if s.mode == MODE_MULTI && s.error {
-        return "Not a set — pick again"
+        return "Not a set. Pick again."
     }
-    if s.error { return "Not a set — pick again" }
+    if s.error { return "Not a set. Pick again." }
     if s.mode == MODE_MULTI {
         let who = finder_name(s)
         if s.flash == FLASH_SET {
@@ -164,16 +160,16 @@ pub fn status_text(s: State) -> str {
             return "SET! Nice find"
         }
         if s.flash == FLASH_DEAL {
-            if who.len() > 0u64 { return "Point for $who — dealt 3 more" }
-            return "No set here — dealt 3 more"
+            if who.len() > 0u64 { return "Point for $who. Dealt 3 more" }
+            return "No set here. Dealt 3 more"
         }
         if s.flash == FLASH_MISS {
-            if who.len() > 0u64 { return "Wrong set — −1 for $who" }
-            return "Wrong set — −1"
+            if who.len() > 0u64 { return "Wrong set. −1 for $who" }
+            return "Wrong set. −1"
         }
     } else {
         if s.flash == FLASH_SET { return "SET! Nice find" }
-        if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
+        if s.flash == FLASH_DEAL { return "No set here. Dealt 3 more" }
     }
     if s.flash == FLASH_HINT { return hint_text(s) }
     if s.game.phase == setgame.Phase.Finished {
@@ -183,8 +179,8 @@ pub fn status_text(s: State) -> str {
     }
     match s.game.selected.len() {
         0u64 => if s.hint_active { hint_text(s) } else { "Tap three cards that form a set" }
-        1u64 => "1 picked — choose 2 more"
-        _ => "2 picked — choose the third"
+        1u64 => "1 picked. Choose 2 more"
+        _ => "2 picked. Choose the third"
     }
 }
 
@@ -233,6 +229,7 @@ pub fn status_token(s: State) -> u64 {
 /// Whether the update banner takes a row at the top of the current screen.
 pub fn update_banner_visible(s: State) -> bool {
     if s.update_stage == UPDATE_NONE || s.update_dismissed { return false }
-    if s.screen != SCREEN_GAME { return true }
-    s.game.phase == setgame.Phase.Playing
+    if s.screen == SCREEN_HOME || s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS { return true }
+    if s.screen == SCREEN_GAME { return s.game.phase == setgame.Phase.Playing }
+    false
 }
