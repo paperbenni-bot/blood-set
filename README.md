@@ -12,7 +12,7 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Web status page (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.7.0. The game rules and UI are covered by 43 host tests (`blood test`), CI
+> Status: v0.8.0. The game rules and UI are covered by 43 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploy the web page. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -28,11 +28,13 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
   <img src="screenshots/multi.png" width="30%" alt="Multiplayer game with player scores under the compact stats bar">
 </p>
 <p align="center">
-  <img src="screenshots/game.png" width="30%" alt="Full game: compact stats bar with separators, deck board">
+  <img src="screenshots/game.png" width="23%" alt="Full game: compact stats bar with separators, deck board">
   &nbsp;
-  <img src="screenshots/who.png" width="30%" alt="Full-screen player zones asking who found the set">
+  <img src="screenshots/who.png" width="23%" alt="Full-screen player zones asking who found the set">
   &nbsp;
-  <img src="screenshots/third.png" width="30%" alt="Find the third: two given cards and six options">
+  <img src="screenshots/wrong.png" width="23%" alt="Wrong set animation before the who-picked-it zones open">
+  &nbsp;
+  <img src="screenshots/third.png" width="23%" alt="Find the third: two given cards and six options">
 </p>
 <p align="center">
   <img src="screenshots/third-hint.png" width="30%" alt="Find-the-third hint rules out one wrong option">
@@ -56,8 +58,8 @@ These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
 layout and drawing code that ships in the Android APK. The states are produced by
 `--demo <state>` through the same update/pick code (`home`, `setup`, `multi`, `who`,
-`who_wrong`, `fresh`, `third`, `third_hint`, `picked`, `hint`, `invalid`, `confirm`,
-`over`, `update`).
+`who_wrong`, `wrong`, `fresh`, `third`, `third_hint`, `picked`, `hint`, `invalid`,
+`confirm`, `over`, `update`).
 
 ## What it does
 
@@ -84,11 +86,13 @@ layout and drawing code that ships in the Android APK. The states are produced b
   awards the point — quick to hit with the phone lying flat on the table. Only then does
   the result flash / extra cards show. On the final set, the game-over panel waits for
   that attribution too.
-  **Wrong triples are penalized the same way:** the full-screen zones immediately ask
-  “WHO PICKED IT?”; tapping your zone subtracts one point from your score (scores are
-  signed, so they can go negative), the total MISSES counter still ticks, and the wrong
-  cards turn red briefly before clearing. New Game and Play Again reset all player scores
-  but keep the roster; hints, misses and the clock are table-wide.
+  **Wrong triples are penalized the same way:** first the board plays a ~0.9 s mistake
+  animation — the three cards snap red, shrink and tilt in alternating directions with a
+  POP spring while the status says “Wrong set!” — and only then do the full-screen zones
+  ask “WHO PICKED IT?”. Tapping your zone subtracts one point from your score (signed,
+  so it can go negative), clears the wrong selection, flashes “Wrong set — −1 for
+  <name>” and ticks the total MISSES counter. New Game and Play Again reset all player
+  scores but keep the roster; hints, misses and the clock are table-wide.
 - **Mobile text entry for names.** On Android, tapping a player-name field focuses the
   Blood field and opens the system keyboard through a small Java IME bridge
   (`ImeBridge.java`, a hidden real `EditText`/`InputConnection` attached to the activity
@@ -300,9 +304,9 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ./build/set-linux --demo hint --headless-render hint.png --frames 2
 ```
 
-`--demo` accepts `home`, `setup`, `multi`, `who`, `who_wrong`, `fresh` (default),
-`third`, `third_hint`, `picked`, `invalid`, `hint`, `over`, `confirm`, `update`,
-`checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
+`--demo` accepts `home`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `fresh`
+(default), `third`, `third_hint`, `picked`, `invalid`, `hint`, `over`, `confirm`,
+`update`, `checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
 updater and are deterministic. Install only the static archive
 (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
 shared library beside the archive would be preferred and the binary would then need it at
@@ -349,7 +353,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.7.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.8.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -400,8 +404,9 @@ SVGs, checks the update banner/install/dismiss flow and that selecting a card an
 progressive-hint/correct flow, the full-game 1→2→3 card hint stages, the New Game and
 Leave confirmation cancel/confirm paths (including Escape/Back), the multiplayer setup
 (add/remove/edit player fields, start), who-found/wrong-triple attribution (full-screen
-zone grid, corner taps, negative scores, a full game to the end with per-player totals
-and Play Again resetting scores, IME name bytes), the manual update-check
+zone grid, corner taps, the mistake animation delay before zones open, negative scores,
+a full game to the end with per-player totals and Play Again resetting scores, IME name
+bytes), the manual update-check
 checking/up-to-date/failed states and
 poll timer, and verifies that a clock second change paints two rolling digit faces with
 edge fade and requests roll frames, and round-trips the snapshot (clearing runtime

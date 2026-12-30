@@ -824,12 +824,19 @@ test "multiplayer wrong triple asks who picked it and subtracts a point" {
         tap(mut w, mut st, cx, cy)
         let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     }
-    assert st.error && st.attribution_pending && st.attribution_mistake
+    // First the wrong triple animates on the board (red, tilted cards, no zones yet).
+    assert st.error && st.attribution_wait
+    assert !st.attribution_pending && !st.attribution_mistake
     assert st.game.mistakes == 1u64
     assert st.game.selected.len() == 3u64
     assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
+    assert setui.status_text(st) == "Wrong set!"
+    assert center_of(w, ui.key("root").child("who")) is .None
+    // After the mistake animation delay the full-screen zones ask who picked it.
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert st.error && !st.attribution_wait && st.attribution_pending && st.attribution_mistake
     assert setui.status_text(st) == "Wrong set — who picked it?"
-    // Full-screen zones ask who picked the wrong triple.
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let zone = ui.key("root").child("who").index(1u64).child("who_1")
     let .Some(zone_row) = w.slab.shown.find(zone) else { assert false; return }
     let zr = w.slab.shown.presented[zone_row]
@@ -838,11 +845,10 @@ test "multiplayer wrong triple asks who picked it and subtracts a point" {
     assert !st.attribution_pending && !st.attribution_mistake
     assert st.players[0].sets == 0i64 && st.players[1].sets == -1i64
     assert st.last_finder == 1i64
-    assert st.error && st.game.selected.len() == 3u64
-    assert setui.status_text(st).contains("−1") && setui.status_text(st).contains("Bob")
-    // The error clears after its delay and drops the selection.
-    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    // The wrong selection clears immediately and the penalty status flashes.
     assert !st.error && st.game.selected.is_empty()
+    assert st.flash == setui.FLASH_MISS
+    assert setui.status_text(st).contains("−1") && setui.status_text(st).contains("Bob")
     assert st.players[1].sets == -1i64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     // A later correct set brings the score back up from -1 to 0.

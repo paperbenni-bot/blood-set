@@ -3,7 +3,7 @@
 /// `tools/masks`, so the runtime has no SVG dependency.
 Package {
     name: "set_core"
-    version: "0.7.0"
+    version: "0.8.0"
     caps: []
     deps: [
         Dep {

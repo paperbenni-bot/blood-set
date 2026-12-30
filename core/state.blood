@@ -3,12 +3,13 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.7.0"
+pub const APP_VERSION: str = "0.8.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
 pub const FLASH_HINT: u64 = 2u64
 pub const FLASH_DEAL: u64 = 3u64
+pub const FLASH_MISS: u64 = 4u64
 
 /// Updater stages shown in the banner at the top of the screen.
 pub const UPDATE_NONE: u64 = 0u64
@@ -37,6 +38,7 @@ const TICK_MS: i64 = 500
 const FLASH_MS: i64 = 1500
 const ERROR_MS: i64 = 800
 const HINT_MS: i64 = 2800
+const MISTAKE_ANIM_MS: i64 = 900
 const CLOCK_FRAME_MS: i64 = 16
 pub const CLOCK_ANIM_NS: u64 = 320_000_000u64
 
@@ -60,6 +62,7 @@ pub enum Msg {
     AwardSet(u64)
     Hint
     ClearError(u64)
+    ShowMistakeAttribution(u64)
     ClearFlash(u64)
     ClearHint(u64)
     Tick(u64)
@@ -105,6 +108,8 @@ pub struct State {
     pub next_player_id: u64 = 1u64
     /// After a multiplayer set or wrong triple: wait for the player to tap their name.
     pub attribution_pending: bool = false
+    /// True while a wrong triple plays its error animation before the attribution zones open.
+    pub attribution_wait: bool = false
     /// True while the pending attribution is for a wrong triple (subtract a point).
     pub attribution_mistake: bool = false
     pub pending_flash: u64 = FLASH_SET
@@ -201,6 +206,7 @@ pub fn State.open_setup(mut s: State) {
     s.screen = SCREEN_SETUP
     s.confirm = CONFIRM_NONE
     s.attribution_pending = false
+    s.attribution_wait = false
     s.attribution_mistake = false
     ensure_players(mut s)
 }
@@ -234,6 +240,7 @@ fn reset(mut s: State, seed: u64) {
     s.eliminated_mask = 0u64
     s.chosen_wrong = -1
     s.attribution_pending = false
+    s.attribution_wait = false
     s.attribution_mistake = false
     s.pending_flash = FLASH_SET
     s.last_finder = -1
@@ -336,6 +343,7 @@ fn leave_home(mut s: State) {
     s.flash = FLASH_NONE
     s.chosen_wrong = -1
     s.attribution_pending = false
+    s.attribution_wait = false
     s.attribution_mistake = false
 }
 
@@ -392,8 +400,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     if s.mode == MODE_MULTI {
                         s.flash = FLASH_NONE
                         s.flash_no += 1u64
-                        s.attribution_pending = true
-                        s.attribution_mistake = true
+                        s.last_finder = -1i64
+                        s.attribution_pending = false
+                        s.attribution_mistake = false
+                        s.attribution_wait = true
+                        cmds.after(std.time.millis(MISTAKE_ANIM_MS), Msg.ShowMistakeAttribution(s.error_no))
                     } else {
                         cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
                     }
@@ -429,10 +440,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
         }
         .AskNewGame => {
-            if s.screen == SCREEN_GAME { s.confirm = CONFIRM_NEW }
+            if s.screen == SCREEN_GAME && !s.attribution_pending && !s.attribution_wait {
+                s.confirm = CONFIRM_NEW
+            }
         }
         .AskLeaveGame => {
-            if s.screen != SCREEN_GAME || s.attribution_pending { return move cmds }
+            if s.screen != SCREEN_GAME || s.attribution_pending || s.attribution_wait { return move cmds }
             if s.mode != MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished {
                 leave_home(mut s)
             } else {
@@ -497,7 +510,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.last_finder = index.to_i64()
                     s.attribution_pending = false
                     s.attribution_mistake = false
-                    cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                    s.error = false
+                    s.game.clear_selection()
+                    s.flash = FLASH_MISS
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 } else {
                     s.players[index].sets += 1i64
                     s.last_finder = index.to_i64()
@@ -557,6 +574,14 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                     cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
                 }
+            }
+        }
+        .ShowMistakeAttribution(no) => {
+            if no == s.error_no && s.screen == SCREEN_GAME && s.mode == MODE_MULTI
+                && s.attribution_wait && s.error {
+                s.attribution_wait = false
+                s.attribution_pending = true
+                s.attribution_mistake = true
             }
         }
         .ClearError(no) => {
@@ -632,7 +657,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
         }
         return s
     }
-    if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" {
+    if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" || name == "wrong" {
         let s = State.new(seed)
         s.open_setup()
         s.players[0].name = "Alice"
@@ -651,7 +676,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
                     let click = ui.Cmds.new<Msg>()
                     let _ = on(mut s, .Pick(idx), move click)
                 }
-            } else if name == "who_wrong" {
+            } else if name == "who_wrong" || name == "wrong" {
                 let n = s.game.board.len()
                 let (x, y, z) = (0u64, 1u64, 2u64)
                 let found = false
@@ -667,6 +692,10 @@ pub fn demo_state(seed: u64, name: str) -> State {
                 for idx in [x, y, z] {
                     let click = ui.Cmds.new<Msg>()
                     let _ = on(mut s, .Pick(idx), move click)
+                }
+                if name == "who_wrong" {
+                    let advance = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .ShowMistakeAttribution(s.error_no), move advance)
                 }
             }
         }
@@ -759,6 +788,11 @@ pub fn restore(bytes: [u8]) -> State {
     restored.update_poll_no += 1u64
     restored.poll_updates = false
     restored.confirm = CONFIRM_NONE
+    if restored.attribution_wait {
+        restored.attribution_wait = false
+        restored.attribution_pending = true
+        restored.attribution_mistake = true
+    }
     restored.reduce_motion = false
     restored.clock_prev_secs = restored.clock_secs
     restored.clock_start_ns = 0u64

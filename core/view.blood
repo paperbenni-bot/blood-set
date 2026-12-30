@@ -160,7 +160,16 @@ fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
     }
     let border_w = if is_error || selected || is_hint { 3.0 } else { 1.0 }
     let radius = std.num.max<f32>(8.0, cw * 0.095)
-    let scale = if is_error { 0.955 } else if selected { 1.04 } else { 1.0 }
+    let scale = if is_error { 0.94 } else if selected { 1.04 } else { 1.0 }
+    // A wrong triple tilts its three cards in alternating directions with a POP spring,
+    // visible for the brief mistake animation before the attribution zones open.
+    let shake: f32 = 0.0
+    if is_error {
+        let at: u64 = for i in 0..s.game.selected.len() {
+            if s.game.selected[i] == idx { break i }
+        } else { 0u64 }
+        shake = if at % 2u64 == 0u64 { -5.0 } else { 5.0 }
+    }
     let st = v.style(ui.Style {
         bg: .Some(bg)
         radius
@@ -170,6 +179,7 @@ fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
         shadow_dy: 4.0
         shadow_alpha: 0.20
         scale
+        rotation: shake
         animate: true
         transition: .Curve(motion.POP.enter)
         fade_enter: true
