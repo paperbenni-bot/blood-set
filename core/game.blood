@@ -1,0 +1,242 @@
+/// Pure rules of the card game Set.
+///
+/// The deck has 81 cards. Every card has four attributes, each with three values:
+/// shape (diamond, oval, squiggle), color (red, green, purple), shading (solid,
+/// striped, open) and count (one, two, three symbols). A *set* is three cards on
+/// which every attribute is either the same on all three cards or different on all
+/// three cards. Equivalently, encoding each value as 0, 1 or 2, the three values of
+/// every attribute sum to 0 modulo 3.
+namespace setgame
+
+pub const DECK_SIZE: u64 = 81
+pub const START_BOARD: u64 = 12
+
+/// A card encoded as `shape + 3*color + 9*shading + 27*(count - 1)`.
+@derive(Copy, Eq, Hash, std.Json)
+pub struct Card {
+    pub code: u8
+}
+
+pub fn Card.from_code(code: u8) -> Card {
+    Card { code }
+}
+
+/// 0 diamond, 1 oval, 2 squiggle.
+pub fn Card.shape(c: Card) -> u8 { c.code % 3u8 }
+
+/// 0 red, 1 green, 2 purple.
+pub fn Card.color(c: Card) -> u8 { (c.code / 3u8) % 3u8 }
+
+/// 0 solid, 1 striped, 2 open.
+pub fn Card.shading(c: Card) -> u8 { (c.code / 9u8) % 3u8 }
+
+/// 1, 2 or 3 symbols.
+pub fn Card.count(c: Card) -> u8 { (c.code / 27u8) % 3u8 + 1u8 }
+
+/// One base-3 attribute is a match when the three digits are all equal or all different.
+priv fn attribute_ok(a: u8, b: u8, c: u8, step: u8) -> bool {
+    let x = (a / step) % 3u8
+    let y = (b / step) % 3u8
+    let z = (c / step) % 3u8
+    (x + y + z) % 3u8 == 0u8
+}
+
+/// Whether three distinct cards form a set.
+pub fn forms_set(a: Card, b: Card, c: Card) -> bool {
+    attribute_ok(a.code, b.code, c.code, 1u8)
+        && attribute_ok(a.code, b.code, c.code, 3u8)
+        && attribute_ok(a.code, b.code, c.code, 9u8)
+        && attribute_ok(a.code, b.code, c.code, 27u8)
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Phase {
+    Playing
+    Finished
+}
+
+/// What happened when the player tapped a card on the board.
+@derive(Copy, Eq, Show)
+pub enum PickResult {
+    /// The card joined the selection.
+    Selected
+    /// The card left the selection.
+    Deselected
+    /// The third card completed a non-set; the three cards stay selected until cleared.
+    Invalid
+    /// The third card completed a set; it was removed and replaced.
+    FoundSet
+    /// The tap changed nothing (finished game, bad index, or waiting for a clear).
+    Ignored
+}
+
+@derive(std.Json)
+pub struct Game {
+    /// Cards face up, left to right, top to bottom.
+    pub board: Vec<Card> = []
+    /// Cards still to be dealt; the next card is at the end.
+    pub deck: Vec<Card> = []
+    /// Board indices of the cards the player picked, in pick order.
+    pub selected: Vec<u64> = []
+    pub sets: u64 = 0
+    pub mistakes: u64 = 0
+    pub hints: u64 = 0
+    pub phase: Phase = .Playing
+}
+
+/// A shuffled game: twelve cards on the board, the other 69 in the deck, and at
+/// least one set showing (three more cards are dealt while the board has none).
+pub fn Game.fresh(seed: u64) -> Game {
+    let rng = std.rand.seeded(seed)
+    let deck: Vec<Card> = []
+    for i in 0..DECK_SIZE { deck.push(Card.from_code(i.to_u8())) }
+    rng.shuffle(mut deck)
+    let board: Vec<Card> = []
+    for _ in 0..START_BOARD {
+        let card = deck.pop() ?? Card.from_code(0u8)
+        board.push(card)
+    }
+    let g = Game { board, deck }
+    g.deal_until_set()
+    g
+}
+
+/// First set on the board as ascending indices, or `None` when there is none.
+pub fn Game.find_set(g: Game) -> Option<(u64, u64, u64)> {
+    let n = g.board.len()
+    if n < 3u64 { return .None }
+    for i in 0..n {
+        for j in i + 1..n {
+            for k in j + 1..n {
+                if forms_set(g.board[i], g.board[j], g.board[k]) {
+                    return .Some((i, j, k))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// How many different sets are on the board right now.
+pub fn Game.count_sets(g: Game) -> u64 {
+    let n = g.board.len()
+    if n < 3u64 { return 0u64 }
+    let total: u64 = 0u64
+    for i in 0..n {
+        for j in i + 1..n {
+            for k in j + 1..n {
+                if forms_set(g.board[i], g.board[j], g.board[k]) { total += 1u64 }
+            }
+        }
+    }
+    total
+}
+
+pub fn Game.is_selected(g: Game, idx: u64) -> bool {
+    for i in 0..g.selected.len() {
+        if g.selected[i] == idx { return true }
+    }
+    false
+}
+
+/// Deal three more cards while the board shows no set; end the game once the deck
+/// cannot cover a setless board.
+priv fn Game.deal_until_set(mut g: Game) {
+    while (g.find_set() is .None) && g.deck.len() >= 3u64 {
+        for _ in 0..3u64 {
+            let card = g.deck.pop() ?? Card.from_code(0u8)
+            g.board.push(card)
+        }
+    }
+    if (g.find_set() is .None) && g.deck.len() < 3u64 {
+        g.phase = .Finished
+    }
+}
+
+priv fn sort3(a: u64, b: u64, c: u64) -> (u64, u64, u64) {
+    let x = a
+    let y = b
+    let z = c
+    if x > y { let t = x; x = y; y = t }
+    if y > z { let t = y; y = z; z = t }
+    if x > y { let t = x; x = y; y = t }
+    (x, y, z)
+}
+
+/// Replace the three selected cards with fresh ones from the deck (deleting them
+/// when the deck is empty), then deal extra cards or end the game as needed.
+priv fn Game.apply_found(mut g: Game) {
+    let (i, j, k) = sort3(g.selected[0], g.selected[1], g.selected[2])
+    let slots: [u64; 3] = [i, j, k]
+    let holes: Vec<u64> = []
+    for at in slots {
+        if g.deck.len() > 0u64 {
+            let card = g.deck.pop() ?? Card.from_code(0u8)
+            g.board[at] = card
+        } else {
+            holes.push(at)
+        }
+    }
+    holes.reverse()
+    for h in holes {
+        let _ = g.board.remove(h) catch { NotFound {} => Card.from_code(0u8) }
+    }
+    g.deal_until_set()
+}
+
+/// Tap board position `idx`: select, deselect, or resolve a triple.
+pub fn Game.pick(mut g: Game, idx: u64) -> PickResult {
+    if g.phase != .Playing || idx >= g.board.len() { return .Ignored }
+    if g.is_selected(idx) {
+        let at: u64 = for i in 0..g.selected.len() {
+            if g.selected[i] == idx { break i }
+        } else { g.selected.len() }
+        if at < g.selected.len() {
+            let _ = g.selected.remove(at) catch { NotFound {} => 0u64 }
+        }
+        return .Deselected
+    }
+    if g.selected.len() >= 3u64 { return .Ignored }
+    g.selected.push(idx)
+    if g.selected.len() < 3u64 { return .Selected }
+    let a = g.board[g.selected[0]]
+    let b = g.board[g.selected[1]]
+    let c = g.board[g.selected[2]]
+    if forms_set(a, b, c) {
+        g.sets += 1u64
+        g.apply_found()
+        g.selected.clear()
+        .FoundSet
+    } else {
+        g.mistakes += 1u64
+        .Invalid
+    }
+}
+
+/// Drop the current selection without changing any counters.
+pub fn Game.clear_selection(mut g: Game) {
+    g.selected.clear()
+}
+
+/// Reveal one set on the board and count a hint used. `None` when the game is over.
+pub fn Game.hint(mut g: Game) -> Option<(u64, u64, u64)> {
+    if g.phase != .Playing { return .None }
+    let found = g.find_set()
+    if found is .Some(_) { g.hints += 1u64 }
+    found
+}
+
+/// Start over with a new shuffle.
+pub fn Game.restart(mut g: Game, seed: u64) {
+    g.board.clear()
+    g.deck.clear()
+    g.selected.clear()
+    g.sets = 0u64
+    g.mistakes = 0u64
+    g.hints = 0u64
+    g.phase = .Playing
+    let next = Game.fresh(seed)
+    g.board = next.board
+    g.deck = next.deck
+    g.phase = next.phase
+}

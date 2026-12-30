@@ -1,0 +1,89 @@
+/// Android entry points (see `android/AndroidApp.h`).
+///
+/// The C23 host in `android/host/` owns the NativeActivity, the Vulkan renderer and the
+/// Android text services. It calls these four functions: `open` creates the UI surface and
+/// game state in a `std.hot` box, `event` routes input and steps frames, `snapshot` saves
+/// the game for activity recreation, and `close` frees the box.
+namespace setapp
+
+struct App {
+    state: setui.State
+    surface: ui.android.Surface<setui.Msg>
+    dirty: bool = false
+    armed: bool = false
+}
+
+@export("blood_android_open")
+pub fn blood_android_open(snapshot: [u8]) -> u64 {
+    let state = setui.restore(snapshot)
+    if state.game.phase == setgame.Phase.Playing {
+        let now = std.perf.now_ns()
+        state.started_ns = if now > state.elapsed_ns { now - state.elapsed_ns } else { now }
+    }
+    let app = App {
+        state
+        surface: ui.android.Surface.new<setui.Msg>(384u64, ui.tokens.Theme.Dark)
+    }
+    std.hot.box_new<App>(move app)
+}
+
+@export("blood_android_close")
+pub fn blood_android_close(handle: u64) -> bool {
+    std.hot.try_box_drop<App>(handle)
+}
+
+@export("blood_android_event")
+pub fn blood_android_event(
+    handle: u64,
+    kind: u32,
+    mods: u32,
+    a: i32,
+    b: i32,
+    now_ns: u64,
+    reduce_motion: bool,
+    text: [u8],
+) -> u32 {
+    let _ = text
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    let result = std.hot.try_with_box_mut<App, u32>(handle) { mut app =>
+        if kind != ui.engine.EV_TICK { app.dirty = true }
+        app.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
+        // Seed the first 500 ms clock tick on the scene's timer queue now that the host
+        // clock is live. Every later tick is re-armed by `setui.on` with `cmds.after`.
+        if !app.armed && kind == ui.engine.EV_RESIZE {
+            app.armed = true
+            if app.state.game.phase == setgame.Phase.Playing {
+                app.surface.inner.window.later.push(ui.engine.Later {
+                    due_ns: std.u64.saturating_add(now_ns, 500_000_000u64)
+                    msg: setui.Msg.Tick(app.state.game_no)
+                })
+            }
+        }
+        ui.android.route_with(mut app.surface.inner.window, mut app.state, ev, setui.draw, setui.on)
+        if kind == ui.engine.EV_TICK {
+            provide { ui.WindowHost } {
+                ui.android.Surface.frame_with(mut app.surface, app.state, handle, setui.draw)
+            }
+        }
+        let dirty = app.dirty
+        app.dirty = false
+        ui.android.Surface.requests(app.surface, 0u32, dirty)
+    }
+    match result {
+        .Some(flags) => flags
+        .None => 0u32
+    }
+}
+
+@export("blood_android_snapshot")
+pub fn blood_android_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let packed = std.hot.try_with_box_mut<App, str>(handle) { mut app => setui.snapshot(app.state) }
+    let .Some(text) = packed else { return 0u64 }
+    let data = std.bytes.of_str(text)
+    if out.len >= data.len() {
+        for i in 0..data.len() { out[i] = data[i] }
+    }
+    data.len()
+}
+
+pub fn main() -> u8 { 0u8 }

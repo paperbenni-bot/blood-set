@@ -1,0 +1,564 @@
+/// App state, update logic and the Android UI of the Set practice app.
+namespace setui
+
+pub const FLASH_NONE: u64 = 0u64
+pub const FLASH_SET: u64 = 1u64
+pub const FLASH_HINT: u64 = 2u64
+pub const FLASH_DEAL: u64 = 3u64
+
+const TICK_MS: i64 = 500
+const FLASH_MS: i64 = 1500
+const ERROR_MS: i64 = 800
+const HINT_MS: i64 = 2800
+const CARD_ASPECT: f32 = 0.68
+
+/// Upper bound on the card count so the grid never divides by zero or overflows.
+const MAX_CARDS: u64 = 24u64
+
+pub const MSG_PICK: u64 = 0u64
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Pick(u64)
+    NewGame
+    Hint
+    ClearError(u64)
+    ClearFlash(u64)
+    ClearHint(u64)
+    Tick(u64)
+}
+
+@derive(std.Json)
+pub struct State {
+    pub game: setgame.Game = setgame.Game {}
+    pub started_ns: u64 = 0u64
+    pub elapsed_ns: u64 = 0u64
+    pub error: bool = false
+    pub flash: u64 = FLASH_NONE
+    pub flash_no: u64 = 0u64
+    pub error_no: u64 = 0u64
+    pub hint_active: bool = false
+    pub hint_no: u64 = 0u64
+    pub hint_a: u64 = 0u64
+    pub hint_b: u64 = 0u64
+    pub hint_c: u64 = 0u64
+    pub seed: u64 = 1u64
+    pub game_no: u64 = 1u64
+}
+
+fn now_ns() -> u64 { std.perf.now_ns() }
+
+fn next_seed(seed: u64) -> u64 {
+    let x = seed ^ (seed << 13u64)
+    let y = x ^ (x >> 7u64)
+    let z = y ^ (y << 17u64)
+    if z == 0u64 { 0x9E3779B97F4A7C15u64 } else { z }
+}
+
+pub fn State.new(seed: u64) -> State {
+    let s = next_seed(seed)
+    let game = setgame.Game.fresh(s)
+    State { game, seed: s, started_ns: now_ns() }
+}
+
+/// Start a new shuffled game. Timers from the previous game become stale through `game_no`.
+fn reset(mut s: State, seed: u64) {
+    s.seed = next_seed(seed)
+    s.game.restart(s.seed)
+    s.started_ns = now_ns()
+    s.elapsed_ns = 0u64
+    s.error = false
+    s.hint_active = false
+    s.flash = FLASH_NONE
+    s.error_no += 1u64
+    s.flash_no += 1u64
+    s.hint_no += 1u64
+    s.game_no += 1u64
+}
+
+/// Advice the app hands to the scene after `now_ns` so the clock text refreshes.
+pub fn State.tick_due(s: State) -> Option<u64> {
+    if s.game.phase == setgame.Phase.Playing { .Some(s.game_no) } else { .None }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Pick(idx) => {
+            if s.error || s.game.phase != .Playing { return move cmds }
+            let before = s.game.board.len()
+            let result = s.game.pick(idx)
+            match result {
+                .FoundSet => {
+                    s.error = false
+                    s.hint_active = false
+                    s.hint_no += 1u64
+                    if s.game.phase == setgame.Phase.Finished {
+                        s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
+                    }
+                    s.flash = if s.game.board.len() > before { FLASH_DEAL } else { FLASH_SET }
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
+                .Invalid => {
+                    s.error = true
+                    s.error_no += 1u64
+                    cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                }
+                .Selected | .Deselected | .Ignored => {}
+            }
+        }
+        .NewGame => {
+            reset(mut s, s.seed)
+            cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+        }
+        .Hint => {
+            if s.error || s.game.phase != .Playing { return move cmds }
+            let found = s.game.hint()
+            if found is .Some(cards) {
+                s.hint_a = cards.0
+                s.hint_b = cards.1
+                s.hint_c = cards.2
+                s.hint_active = true
+                s.hint_no += 1u64
+                s.flash = FLASH_HINT
+                s.flash_no += 1u64
+                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+            }
+        }
+        .ClearError(no) => {
+            if no == s.error_no {
+                s.error = false
+                s.game.clear_selection()
+            }
+        }
+        .ClearFlash(no) => {
+            if no == s.flash_no { s.flash = FLASH_NONE }
+        }
+        .ClearHint(no) => {
+            if no == s.hint_no { s.hint_active = false }
+        }
+        .Tick(no) => {
+            if no == s.game_no && s.game.phase == setgame.Phase.Playing {
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(no))
+            }
+        }
+    }
+    move cmds
+}
+
+// --- colours ---------------------------------------------------------------
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+fn rgba(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
+
+fn col_bg_top() -> ui.Color { rgb(0x17493F) }
+fn col_bg_bottom() -> ui.Color { rgb(0x082824) }
+fn col_ink() -> ui.Color { rgb(0xF4F8F4) }
+fn col_quiet() -> ui.Color { rgb(0x9DBEB4) }
+fn col_gold() -> ui.Color { rgb(0xFFC857) }
+fn col_mint() -> ui.Color { rgb(0x8FE7B4) }
+fn col_salmon() -> ui.Color { rgb(0xFFA39B) }
+fn col_sky() -> ui.Color { rgb(0x8FD5FF) }
+fn col_card() -> ui.Color { rgb(0xFCF8EF) }
+fn col_card_selected() -> ui.Color { rgb(0xFFF3CF) }
+fn col_card_error() -> ui.Color { rgb(0xFFE3DE) }
+fn col_card_edge() -> ui.Color { rgba(0x0B2B27, 0.35) }
+fn col_primary_ink() -> ui.Color { rgb(0x12302B) }
+
+/// Card symbol colour: 0 red, 1 green, 2 purple.
+fn col_symbol(color: u8) -> ui.Color {
+    match color {
+        0u8 => rgb(0xD92D3A)
+        1u8 => rgb(0x1B9A6B)
+        _ => rgb(0x7137C8)
+    }
+}
+
+fn font(pt: f32, face: u8) -> ui.Font { ui.Font.sized(pt, face) }
+fn font_center(pt: f32, face: u8) -> ui.Font { ui.Font.aligned(pt, face, .Center) }
+
+fn text_style(f: ui.Font, color: ui.Color) -> ui.Style {
+    ui.Style { font: f, color: .Some(color) }
+}
+
+// --- grid layout -----------------------------------------------------------
+
+@derive(Copy)
+pub struct Grid {
+    cols: u64
+    rows: u64
+    cw: f32
+    ch: f32
+    gx: f32
+    gy: f32
+}
+
+pub fn fit_grid(n: u64, aw: f32, ah: f32) -> Grid {
+    let count = std.num.max<u64>(1u64, std.num.min<u64>(n, MAX_CARDS))
+    let gx = 8.0
+    let gy = 10.0
+    let best = Grid { cols: 3u64, rows: 1u64, cw: 0.0, ch: 0.0, gx, gy }
+    for cols in 3..=6u64 {
+        let rows = (count + cols - 1u64) / cols
+        let by_w = (aw - (cols - 1u64).to_f32() * gx) / cols.to_f32()
+        let by_h = ((ah - (rows - 1u64).to_f32() * gy) / rows.to_f32()) * CARD_ASPECT
+        let cw = std.num.min<f32>(by_w, by_h)
+        if cw > best.cw {
+            best = Grid { cols, rows, cw, ch: cw / CARD_ASPECT, gx, gy }
+        }
+    }
+    // Keep the last few cards of a finished game from growing into giant tiles.
+    let cap = 122.0
+    if best.cw > cap {
+        best = Grid { cw: cap, ch: cap / CARD_ASPECT, ..best }
+    }
+    if best.cw < 40.0 { best = Grid { cw: 40.0, ch: 40.0 / CARD_ASPECT, ..best } }
+    best
+}
+
+// --- text helpers ----------------------------------------------------------
+
+fn pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+pub fn time_text(ns: u64) -> str {
+    let secs = ns / 1_000_000_000u64
+    let m = secs / 60u64
+    let s = secs % 60u64
+    "$m:${pad2(s)}"
+}
+
+fn elapsed_ns(s: State, now_ns: u64) -> u64 {
+    if s.game.phase == setgame.Phase.Finished { return s.elapsed_ns }
+    if now_ns > s.started_ns { now_ns - s.started_ns } else { 0u64 }
+}
+
+fn status_text(s: State) -> str {
+    if s.error { return "Not a set — pick again" }
+    if s.flash == FLASH_SET { return "SET! Nice find" }
+    if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
+    if s.flash == FLASH_HINT { return "Hint: the blue cards form a set" }
+    if s.game.phase == setgame.Phase.Finished {
+        if s.game.board.is_empty() { return "Every last card found a set" }
+        return "No sets left on the table"
+    }
+    match s.game.selected.len() {
+        0u64 => if s.hint_active { "Tap a blue card" } else { "Tap three cards that form a set" }
+        1u64 => "1 picked — choose 2 more"
+        _ => "2 picked — choose the third"
+    }
+}
+
+fn status_color(s: State, quiet: ui.Color) -> ui.Color {
+    if s.error { return col_salmon() }
+    if s.flash == FLASH_SET { return col_mint() }
+    if s.flash == FLASH_HINT { return col_sky() }
+    if s.flash == FLASH_DEAL { return col_gold() }
+    if s.game.phase == setgame.Phase.Finished { return col_mint() }
+    quiet
+}
+
+// --- drawing ---------------------------------------------------------------
+
+fn header(mut v: ui.View<Msg>, s: State, ink: ui.Color) {
+    let title_font = ui.Font {
+        letter_spacing: 1.5
+        ..ui.Font.aligned(29.0, ui.FACE_BOLD, .Left)
+    }
+    let title_style = v.style(text_style(title_font, ink))
+    let tag_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
+    }
+    let tag_style = v.style(ui.Style {
+        font: tag_font
+        color: .Some(col_mint())
+        bg: .Some(rgba(0xFF_FFFF, 0.09))
+        radius: 7.0
+        pad: ui.Insets.xy(8.0, 4.5)
+    })
+    let deck_font = ui.Font {
+        letter_spacing: 0.4
+        ..ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right)
+    }
+    let deck_style = v.style(ui.Style {
+        font: deck_font
+        color: .Some(if s.game.deck.is_empty() { col_gold() } else { ink })
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        radius: 11.0
+        pad: ui.Insets.xy(11.0, 7.0)
+    })
+    v.row("header", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+        v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
+            v.text("title", "SET", title_style)
+            v.text("tag", "PRACTICE", tag_style)
+        }
+        v.text("deck", if s.game.deck.is_empty() { "Last cards" } else { "Deck ${s.game.deck.len()}" }, deck_style)
+    }
+}
+
+fn chip(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
+    let value_style = v.style(text_style(font_center(19.0, ui.FACE_BOLD), ink))
+    let label_font = ui.Font {
+        letter_spacing: 0.9
+        ..ui.Font.aligned(8.8, ui.FACE_BOLD, .Center)
+    }
+    let label_style = v.style(text_style(label_font, quiet))
+    let chip_style = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        radius: 14.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.06))
+    })
+    v.col(key, ui.Box {
+        w: .Fill, h: .Fill, style: chip_style, align: .Center, justify: .Center, gap: 0.0
+    }) { mut v =>
+        v.text("v", value, value_style)
+        v.text("l", label, label_style)
+    }
+}
+
+fn stats(mut v: ui.View<Msg>, s: State, now_ns: u64, ink: ui.Color, quiet: ui.Color) {
+    let time = time_text(elapsed_ns(s, now_ns))
+    v.row("stats", ui.Box { w: .Fill, h: .Fixed(56.0), gap: 8.0 }) { mut v =>
+        chip(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+        chip(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+        chip(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+        chip(mut v, "time", time, "TIME", ink, quiet)
+    }
+}
+
+fn symbol_canvas(mut v: ui.View<Msg>, key: str, shape: u8, shading: u8, color: ui.Color, sw: f32, sh: f32) {
+    v.canvas_static(key, ui.Size { w: sw, h: sh }) { mut ctx =>
+        draw_symbol(mut ctx, sw, sh, shape, shading, color)
+    }
+}
+
+fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
+    let c = s.game.board[idx]
+    let selected = s.game.is_selected(idx)
+    let is_hint = s.hint_active && (idx == s.hint_a || idx == s.hint_b || idx == s.hint_c)
+    let is_error = s.error && selected
+    let bg = if is_error {
+        col_card_error()
+    } else if selected {
+        col_card_selected()
+    } else {
+        col_card()
+    }
+    let edge = if is_error {
+        rgb(0xF0605A)
+    } else if selected {
+        rgb(0xF5A623)
+    } else if is_hint {
+        rgb(0x2E9BE0)
+    } else {
+        col_card_edge()
+    }
+    let border_w = if is_error || selected || is_hint { 3.0 } else { 1.0 }
+    let radius = std.num.max<f32>(8.0, cw * 0.095)
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        radius
+        border_w
+        border: .Some(edge)
+        shadow_blur: 12.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.20
+        scale: if selected { 1.035 } else { 1.0 }
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let sw = cw * 0.64
+    let sh = sw * 0.62
+    let gap = std.num.max<f32>(2.0, cw * 0.045)
+    let shape = c.shape()
+    let shading = c.shading()
+    let sym_color = col_symbol(c.color())
+    let count = c.count().to_u64()
+    v.stack("c$idx", ui.Box { w: .Fixed(cw), h: .Fixed(ch), style: st }) { mut v =>
+        v.on_click(Msg.Pick(idx))
+        v.col("symbols", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap }) { mut v =>
+            for k in 0..count {
+                symbol_canvas(mut v, "s$k", shape, shading, sym_color, sw, sh)
+            }
+        }
+    }
+}
+
+fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
+    let n = s.game.board.len()
+    if n == 0u64 { return }
+    let aw = vp.w - 32.0
+    let ah = vp.h - 246.0
+    let g = fit_grid(n, aw, ah)
+    v.col("grid", ui.Box {
+        w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center
+    }) { mut v =>
+        for r in 0..g.rows {
+            let first = r * g.cols
+            if first >= n { break }
+            let in_row = std.num.min<u64>(g.cols, n - first)
+            v.row_ix(r, ui.Box {
+                w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
+            }) { mut v =>
+                for c in 0..in_row {
+                    card(mut v, s, first + c, g.cw, g.ch)
+                }
+            }
+        }
+    }
+}
+
+fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let status_style = v.style(text_style(font_center(13.0, ui.FACE_SEMIBOLD), status_color(s, quiet)))
+    let hint_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), ink))
+    let hint_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.085))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 16.0
+    })
+    let new_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), col_primary_ink()))
+    let new_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(rgb(0xFFD474))
+        pressed_bg: .Some(rgb(0xEFB141))
+        radius: 16.0
+        shadow_blur: 14.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.22
+    })
+    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.text_box("status", status_text(s), .Fill, .Hug, status_style)
+        v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+            v.row("hint", ui.Box {
+                w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, pad: ui.Insets.xy(0.0, 0.0)
+            }) { mut v =>
+                v.on_click(Msg.Hint)
+                v.text("l", "Hint", hint_label)
+            }
+            v.row("new", ui.Box {
+                w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center
+            }) { mut v =>
+                v.on_click(Msg.NewGame)
+                v.text("l", "New Game", new_label)
+            }
+        }
+    }
+}
+
+fn over_stat(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
+    let value_style = v.style(text_style(font_center(20.0, ui.FACE_BOLD), ink))
+    let label_style = v.style(text_style(font_center(9.0, ui.FACE_BOLD), quiet))
+    let box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        radius: 13.0
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(62.0), style: box, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
+        v.text("v", value, value_style)
+        v.text("l", label, label_style)
+    }
+}
+
+fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let backdrop = v.style(ui.Style {
+        bg: .Some(rgba(0x03100E, 0.74))
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+    })
+    let panel = v.style(ui.Style {
+        bg: .Some(rgb(0x123C35))
+        radius: 26.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.12))
+        pad: ui.Insets.all(20.0)
+        shadow_blur: 40.0
+        shadow_dy: 14.0
+        shadow_alpha: 0.45
+        fade_enter: true
+    })
+    let kicker_font = ui.Font {
+        letter_spacing: 1.6
+        ..ui.Font.aligned(10.0, ui.FACE_BOLD, .Center)
+    }
+    let kicker = v.style(text_style(kicker_font, col_gold()))
+    let title = v.style(text_style(font_center(25.0, ui.FACE_BOLD), ink))
+    let detail = v.style(text_style(font_center(13.0, ui.FACE_MEDIUM), quiet))
+    let new_label = v.style(text_style(font_center(15.5, ui.FACE_BOLD), col_primary_ink()))
+    let new_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(rgb(0xFFD474))
+        pressed_bg: .Some(rgb(0xEFB141))
+        radius: 16.0
+    })
+    let leftover = s.game.board.len()
+    let detail_text = if leftover == 0u64 {
+        "Every card found its place."
+    } else if leftover == 1u64 {
+        "1 card was left with no set to join."
+    } else {
+        "$leftover cards were left with no set to join."
+    }
+    v.col("over", ui.Box {
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+    }) { mut v =>
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 12.0 }) { mut v =>
+            v.text("kicker", "GAME OVER", kicker)
+            v.text("title", "All sets found!", title)
+            v.text_box("detail", detail_text, .Fill, .Hug, detail)
+            v.row("stats", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                over_stat(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+                over_stat(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+                over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+                over_stat(mut v, "time", time_text(s.elapsed_ns), "TIME", ink, quiet)
+            }
+            v.row("again", ui.Box { w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(Msg.NewGame)
+                v.text("l", "Play Again", new_label)
+            }
+        }
+    }
+}
+
+/// Draw the whole screen for state `s` at frame time `v.now_ns`.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let now = v.now_ns
+    let ink = col_ink()
+    let quiet = col_quiet()
+    let root_style = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: col_bg_top(), to: col_bg_bottom(), vertical: true })
+    })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { mut v =>
+        v.col("main", ui.Box {
+            w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0)
+        }) { mut v =>
+            header(mut v, s, ink)
+            stats(mut v, s, now, ink, quiet)
+            board(mut v, s, vp)
+            footer(mut v, s, ink, quiet)
+        }
+        if s.game.phase == setgame.Phase.Finished {
+            game_over(mut v, s, ink, quiet)
+        }
+    }
+}
+
+/// Serialize the state for Android instance-state restore.
+pub fn snapshot(s: State) -> str {
+    std.json.encode(s)
+}
+
+/// Restore from a snapshot, falling back to a fresh game when it is unreadable.
+pub fn restore(bytes: [u8]) -> State {
+    let fresh_seed = now_ns() ^ 0x5DEECE66Du64
+    let text = std.text.from_utf8_slice(bytes) ?? ""
+    if text.len() == 0u64 { return State.new(fresh_seed) }
+    std.json.decode<State>(text) ?? State.new(fresh_seed)
+}

@@ -1,0 +1,223 @@
+namespace setgame_tests
+
+fn card(shape: u8, color: u8, shading: u8, count: u8) -> setgame.Card {
+    setgame.Card.from_code(shape + 3u8 * color + 9u8 * shading + 27u8 * (count - 1u8))
+}
+
+fn reverse(g: setgame.Game, a: u64, b: u64, c: u64) -> (u64, u64, u64) {
+    let _ = g
+    (a, b, c)
+}
+
+test "card attributes round-trip through the code" {
+    for code in 0..81u64 {
+        let c = setgame.Card.from_code(code.to_u8())
+        let back = card(c.shape(), c.color(), c.shading(), c.count())
+        assert back == c
+        assert c.shape() < 3u8
+        assert c.color() < 3u8
+        assert c.shading() < 3u8
+        assert c.count() >= 1u8 && c.count() <= 3u8
+    }
+}
+
+test "a set is same-or-different on every attribute" {
+    // all same
+    let a = card(0, 0, 0, 1)
+    let b = card(0, 0, 0, 2)
+    let c = card(0, 0, 0, 3)
+    assert setgame.forms_set(a, b, c)
+    // all different on every attribute
+    assert setgame.forms_set(card(0, 0, 0, 1), card(1, 1, 1, 2), card(2, 2, 2, 3))
+    // mixed: count same, one attribute all different, two all same
+    assert setgame.forms_set(card(0, 1, 2, 2), card(1, 1, 2, 2), card(2, 1, 2, 2))
+    // one attribute breaks the rule: 1, 1, 2
+    assert !setgame.forms_set(card(0, 0, 0, 1), card(0, 0, 0, 1), card(2, 0, 0, 1))
+    // shape ok, color 0,1,1 breaks
+    assert !setgame.forms_set(card(0, 0, 0, 1), card(1, 1, 0, 1), card(2, 1, 0, 1))
+    // shading 0,1,2 ok, count 1,1,2 breaks
+    assert !setgame.forms_set(card(0, 0, 0, 1), card(1, 1, 1, 1), card(2, 2, 2, 2))
+    // count 1,2,3 ok, shading 0,0,1 breaks
+    assert !setgame.forms_set(card(0, 0, 0, 1), card(1, 1, 0, 2), card(2, 2, 1, 3))
+}
+
+test "every pair of cards has exactly one completion to a set" {
+    for a_code in 0..81u64 {
+        for b_code in 0..81u64 {
+            if a_code == b_code { continue }
+            let a = setgame.Card.from_code(a_code.to_u8())
+            let b = setgame.Card.from_code(b_code.to_u8())
+            let found: u64 = 0u64
+            for c_code in 0..81u64 {
+                if c_code == a_code || c_code == b_code { continue }
+                let c = setgame.Card.from_code(c_code.to_u8())
+                if setgame.forms_set(a, b, c) { found += 1u64 }
+            }
+            assert found == 1u64
+        }
+    }
+}
+
+test "the deck holds 81 distinct cards and a fresh board shows a set" {
+    for seed in 0..40u64 {
+        let g = setgame.Game.fresh(seed + 1000u64)
+        assert g.phase == setgame.Phase.Playing
+        assert g.board.len() >= 12u64
+        assert g.board.len() + g.deck.len() == 81u64
+        assert g.selected.len() == 0u64
+        assert g.find_set() is .Some(_)
+        assert g.count_sets() >= 1u64
+        for i in 0..g.board.len() {
+            for j in i + 1..g.board.len() {
+                assert g.board[i] != g.board[j]
+            }
+        }
+    }
+}
+
+test "find_set and count_sets agree" {
+    let g = setgame.Game.fresh(7u64)
+    let .Some((i, j, k)) = g.find_set() else { assert false; return }
+    assert i < j && j < k
+    assert setgame.forms_set(g.board[i], g.board[j], g.board[k])
+    let counted = g.count_sets()
+    assert counted >= 1u64
+    let brute: u64 = 0u64
+    let n = g.board.len()
+    for a in 0..n {
+        for b in a + 1..n {
+            for c in b + 1..n {
+                if setgame.forms_set(g.board[a], g.board[b], g.board[c]) { brute += 1u64 }
+            }
+        }
+    }
+    assert brute == counted
+}
+
+test "picking selects and deselects cards" {
+    let g = setgame.Game.fresh(42u64)
+    let n = g.board.len()
+    // Pick a set so the third tap is a clean FoundSet.
+    let .Some((i, j, k)) = g.find_set() else { assert false; return }
+    assert i < j && j < k && k < n
+    assert g.pick(i) == setgame.PickResult.Selected
+    assert g.is_selected(i)
+    assert g.pick(j) == setgame.PickResult.Selected
+    assert g.pick(i) == setgame.PickResult.Deselected
+    assert !g.is_selected(i)
+    assert g.selected.len() == 1u64
+    assert g.pick(j) == setgame.PickResult.Deselected
+    assert g.selected.len() == 0u64
+    assert g.pick(99u64) == setgame.PickResult.Ignored
+    assert g.pick(i) == setgame.PickResult.Selected
+    assert g.pick(i) == setgame.PickResult.Deselected
+}
+
+test "an invalid triple counts a mistake and waits for the clear" {
+    let g = setgame.Game.fresh(42u64)
+    let n = g.board.len()
+    let (x, y, z) = (0u64, 1u64, 2u64)
+    for i in 0..n {
+        for j in i + 1..n {
+            for k in j + 1..n {
+                if !setgame.forms_set(g.board[i], g.board[j], g.board[k]) {
+                    x = i; y = j; z = k
+                }
+            }
+        }
+    }
+    let _ = g.pick(x)
+    let _ = g.pick(y)
+    assert g.pick(z) == setgame.PickResult.Invalid
+    assert g.mistakes == 1u64
+    assert g.sets == 0u64
+    assert g.selected.len() == 3u64
+    // Tapping one of the held cards takes it back instead of ignoring the tap.
+    assert g.pick(x) == setgame.PickResult.Deselected
+    assert g.selected.len() == 2u64
+    // Putting the same card back completes the same non-set again.
+    assert g.pick(x) == setgame.PickResult.Invalid
+    assert g.selected.len() == 3u64
+    assert g.mistakes == 2u64
+    g.clear_selection()
+    assert g.selected.len() == 0u64
+    assert g.pick(x) == setgame.PickResult.Selected
+}
+
+test "a valid triple removes the cards, replaces them and counts a set" {
+    let g = setgame.Game.fresh(42u64)
+    let .Some((i, j, k)) = g.find_set() else { assert false; return }
+    let before_board = g.board.len()
+    let before_deck = g.deck.len()
+    let a = g.board[i]
+    let b = g.board[j]
+    let c = g.board[k]
+    assert setgame.forms_set(a, b, c)
+    assert g.pick(k) == setgame.PickResult.Selected
+    assert g.pick(i) == setgame.PickResult.Selected
+    assert g.pick(j) == setgame.PickResult.FoundSet
+    assert g.sets == 1u64
+    assert g.mistakes == 0u64
+    assert g.selected.len() == 0u64
+    assert g.board.len() == before_board
+    assert g.deck.len() == before_deck - 3u64
+    assert g.board[i] != a && g.board[j] != b && g.board[k] != c
+    assert g.board.len() + g.deck.len() == 78u64
+    assert g.find_set() is .Some(_)
+}
+
+test "hint returns a real set, counts a hint and does nothing when finished" {
+    let g = setgame.Game.fresh(9u64)
+    let .Some((i, j, k)) = g.hint() else { assert false; return }
+    assert setgame.forms_set(g.board[i], g.board[j], g.board[k])
+    assert g.hints == 1u64
+    g.phase = setgame.Phase.Finished
+    assert g.hint() is .None
+    assert g.hints == 1u64
+    assert g.pick(0u64) == setgame.PickResult.Ignored
+}
+
+test "playing by always taking the first set uses the whole deck and finishes" {
+    let g = setgame.Game.fresh(2024u64)
+    let steps: u64 = 0u64
+    while g.phase == setgame.Phase.Playing && steps < 60u64 {
+        let .Some((i, j, k)) = g.find_set() else { break }
+        let _ = g.pick(i)
+        let _ = g.pick(j)
+        assert g.pick(k) == setgame.PickResult.FoundSet
+        assert g.board.len() <= 21u64
+        assert g.board.len() + g.deck.len() + 3u64 * g.sets == 81u64
+        steps += 1u64
+    }
+    assert g.phase == setgame.Phase.Finished
+    assert g.deck.is_empty()
+    assert g.find_set() is .None
+    assert g.board.len() % 3u64 == 0u64
+    assert g.sets >= 20u64 && g.sets <= 27u64
+    assert g.board.len() + 3u64 * g.sets == 81u64
+}
+
+test "a random simulation with mistakes and restarts stays consistent" {
+    let g = setgame.Game.fresh(5u64)
+    let seed: u64 = 77u64
+    for _ in 0..300u64 {
+        seed = seed ^ (seed << 13u64)
+        seed = seed ^ (seed >> 7u64)
+        seed = seed ^ (seed << 17u64)
+        if g.phase == setgame.Phase.Finished {
+            g.restart(seed)
+            assert g.sets == 0u64 && g.deck.len() + g.board.len() == 81u64
+            continue
+        }
+        let idx = seed % g.board.len()
+        let result = g.pick(idx)
+        if result == setgame.PickResult.Invalid { g.clear_selection() }
+        if result == setgame.PickResult.FoundSet {
+            assert g.board.len() + g.deck.len() + 3u64 * g.sets == 81u64
+        }
+        assert g.board.len() <= 21u64
+        assert g.selected.len() <= 3u64
+        if g.phase == setgame.Phase.Playing { assert g.find_set() is .Some(_) }
+    }
+    let _ = reverse(g, 0u64, 1u64, 2u64)
+}

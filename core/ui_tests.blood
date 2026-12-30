@@ -1,0 +1,241 @@
+namespace setui_tests
+
+priv fn center_of(w: ui.Scene<setui.Msg>, id: ui.Id) -> Option<(f32, f32)> {
+    let .Some(row) = w.slab.shown.find(id) else { return .None }
+    let r = w.slab.shown.presented[row]
+    if r.w <= 0.0 || r.h <= 0.0 { return .None }
+    .Some((r.x + r.w * 0.5, r.y + r.h * 0.5))
+}
+
+priv fn card_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
+    let grid = ui.key("root").child("main").child("grid")
+    for r in 0..8u64 {
+        let id = grid.index(r).child("c$idx")
+        if center_of(w, id) is .Some(pt) { return .Some(pt) }
+    }
+    .None
+}
+
+priv fn tap(mut w: ui.Scene<setui.Msg>, mut st: setui.State, x: f32, y: f32) {
+    w.input_with(mut st, ui.Input.Down { x, y }, setui.draw, setui.on)
+    w.input_with(mut st, ui.Input.Up { x, y }, setui.draw, setui.on)
+}
+
+test "a fresh screen renders at phone size with a card for every board slot" {
+    let st = setui.State.new(7u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert st.game.board.len() >= 12u64
+    assert w.node_count() > 40u64
+    for idx in 0..st.game.board.len() {
+        assert card_center(w, idx) is .Some(_)
+    }
+    assert center_of(w, ui.key("root").child("main").child("footer").child("buttons").child("hint")) is .Some(_)
+    assert center_of(w, ui.key("root").child("main").child("footer").child("buttons").child("new")) is .Some(_)
+}
+
+test "tapping the hint button highlights a real set and counts a hint" {
+    let st = setui.State.new(1234u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let hint_id = ui.key("root").child("main").child("footer").child("buttons").child("hint")
+    let .Some((hx, hy)) = center_of(w, hint_id) else { assert false; return }
+    tap(mut w, mut st, hx, hy)
+    assert st.game.hints == 1u64
+    assert st.hint_active
+    assert st.flash == setui.FLASH_HINT
+    assert setgame.forms_set(st.game.board[st.hint_a], st.game.board[st.hint_b], st.game.board[st.hint_c])
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    assert (st.hint_a == i && st.hint_b == j && st.hint_c == k)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+}
+
+test "tapping three cards of a set through the scene removes it and counts it" {
+    let st = setui.State.new(99u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    let before_deck = st.game.deck.len()
+    let before_board = st.game.board.len()
+    for idx in [i, j, k] {
+        let .Some((x, y)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, x, y)
+    }
+    assert st.game.sets == 1u64
+    assert st.game.selected.is_empty()
+    assert st.game.deck.len() == before_deck - 3u64
+    assert st.game.board.len() == before_board
+    assert st.flash == setui.FLASH_SET || st.flash == setui.FLASH_DEAL
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert card_center(w, 0u64) is .Some(_)
+}
+
+test "an invalid triple raises the error state and clears after its delay" {
+    let st = setui.State.new(42u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let n = st.game.board.len()
+    let (x, y, z) = (0u64, 1u64, 2u64)
+    for a in 0..n {
+        for b in a + 1..n {
+            for c in b + 1..n {
+                if !setgame.forms_set(st.game.board[a], st.game.board[b], st.game.board[c]) {
+                    x = a; y = b; z = c
+                }
+            }
+        }
+    }
+    assert !setgame.forms_set(st.game.board[x], st.game.board[y], st.game.board[z])
+    for idx in [x, y, z] {
+        let .Some((px, py)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, px, py)
+    }
+    assert st.error
+    assert st.game.mistakes == 1u64
+    assert st.game.selected.len() == 3u64
+    // Input is blocked while the mistake is shown.
+    let .Some((qx, qy)) = card_center(w, x) else { assert false; return }
+    tap(mut w, mut st, qx, qy)
+    assert st.game.selected.len() == 3u64
+    // The 800 ms clear timer releases the selection.
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert !st.error
+    assert st.game.selected.is_empty()
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((rx, ry)) = card_center(w, x) else { assert false; return }
+    tap(mut w, mut st, rx, ry)
+    assert st.game.selected.len() == 1u64
+}
+
+test "hint highlight and flash fade on their timers" {
+    let st = setui.State.new(5u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let hint_id = ui.key("root").child("main").child("footer").child("buttons").child("hint")
+    let .Some((hx, hy)) = center_of(w, hint_id) else { assert false; return }
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_active && st.flash == setui.FLASH_HINT
+    // 1.5 s: the banner is gone, the highlight is still on.
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert st.flash == setui.FLASH_NONE
+    assert st.hint_active
+    // 2.8 s: the highlight is gone too.
+    w.input_with(mut st, ui.Input.Tick { now_ns: 3_000_000_000u64 }, setui.draw, setui.on)
+    assert !st.hint_active
+    assert st.game.hints == 1u64
+}
+
+test "new game resets counters and reshuffles" {
+    let st = setui.State.new(77u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    for idx in [i, j, k] {
+        let .Some((x, y)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, x, y)
+    }
+    assert st.game.sets == 1u64
+    let old_seed = st.seed
+    let old_no = st.game_no
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
+    let .Some((nx, ny)) = center_of(w, new_id) else { assert false; return }
+    tap(mut w, mut st, nx, ny)
+    assert st.game.sets == 0u64
+    assert st.game.mistakes == 0u64
+    assert st.game.hints == 0u64
+    assert st.game.board.len() >= 12u64
+    assert st.game.board.len() + st.game.deck.len() == 81u64
+    assert st.seed != old_seed
+    assert st.game_no == old_no + 1u64
+    assert st.game.phase == setgame.Phase.Playing
+    assert !st.hint_active && !st.error
+}
+
+test "playing to the end shows the game over panel and play again starts fresh" {
+    let st = setui.State.new(2024u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let guard: u64 = 0u64
+    while st.game.phase == setgame.Phase.Playing && guard < 60u64 {
+        guard += 1u64
+        let .Some((i, j, k)) = st.game.find_set() else { break }
+        for idx in [i, j, k] {
+            let .Some((x, y)) = card_center(w, idx) else { assert false; return }
+            tap(mut w, mut st, x, y)
+        }
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.game.phase == setgame.Phase.Finished
+    assert st.game.deck.is_empty()
+    assert w.node_count() > 40u64
+    // The game over overlay covers the buttons; tapping Play Again restarts.
+    let again = ui.key("root").child("over").child("panel").child("again")
+    let .Some((ax, ay)) = center_of(w, again) else { assert false; return }
+    tap(mut w, mut st, ax, ay)
+    assert st.game.phase == setgame.Phase.Playing
+    assert st.game.sets == 0u64
+    assert st.game.deck.len() + st.game.board.len() == 81u64
+}
+
+test "snapshot round-trips through json and junk restores a fresh game" {
+    let st = setui.State.new(31415u64)
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .Hint, move cmds)
+    let cmds2 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .NewGame, move cmds2)
+    let text = setui.snapshot(st)
+    let bytes = std.bytes.of_str(text)
+    let back = setui.restore(bytes)
+    assert back.game.board.len() == st.game.board.len()
+    assert back.game.deck.len() == st.game.deck.len()
+    for i in 0..st.game.board.len() { assert back.game.board[i] == st.game.board[i] }
+    assert back.game.sets == st.game.sets
+    assert back.game.mistakes == st.game.mistakes
+    assert back.game.hints == st.game.hints
+    assert back.game.phase == st.game.phase
+    assert back.seed == st.seed
+    assert back.game_no == st.game_no
+    assert back.elapsed_ns == st.elapsed_ns
+    let junk = std.bytes.of_str("not json at all")
+    let fresh = setui.restore(junk)
+    assert fresh.game.board.len() + fresh.game.deck.len() == 81u64
+    assert fresh.game.find_set() is .Some(_)
+    let empty: [u8] = []
+    let fresh2 = setui.restore(empty)
+    assert fresh2.game.board.len() + fresh2.game.deck.len() == 81u64
+}
+
+test "time text pads seconds and rolls over minutes" {
+    assert setui.time_text(0u64) == "0:00"
+    assert setui.time_text(7_000_000_000u64) == "0:07"
+    assert setui.time_text(65_000_000_000u64) == "1:05"
+    assert setui.time_text(3_599_000_000_000u64) == "59:59"
+    assert setui.time_text(3_600_000_000_000u64) == "60:00"
+}
+
+test "grid fit keeps cards inside the area for every board size" {
+    for n in 1..=21u64 {
+        let g = setui.fit_grid(n, 379.0, 600.0)
+        assert g.cw >= 40.0 && g.ch > g.cw
+        assert g.cols >= 3u64 && g.rows * g.cols >= n
+        let grid_w = g.cols.to_f32() * g.cw + (g.cols - 1u64).to_f32() * g.gx
+        let grid_h = g.rows.to_f32() * g.ch + (g.rows - 1u64).to_f32() * g.gy
+        assert grid_w <= 379.0 + 0.01
+        assert grid_h <= 600.0 + 0.01 || g.cw == 40.0
+    }
+}

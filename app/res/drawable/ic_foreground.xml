@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three fanned Set cards: a red diamond, a green oval and a purple squiggle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:rotation="-17" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#E7E1D2" android:pathData="M36,31h22a6,6 0 0 1 6,6v34a6,6 0 0 1 -6,6h-22a6,6 0 0 1 -6,-6v-34a6,6 0 0 1 6,-6z" />
+        <path android:fillColor="#D92D3A" android:pathData="M47,42 L55,54 L47,66 L39,54 Z" />
+    </group>
+    <group android:rotation="17" android:pivotX="54" android:pivotY="54">
+        <path android:fillColor="#E7E1D2" android:pathData="M50,31h22a6,6 0 0 1 6,6v34a6,6 0 0 1 -6,6h-22a6,6 0 0 1 -6,-6v-34a6,6 0 0 1 6,-6z" />
+        <path android:strokeColor="#7137C8" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M55,63 C60,50 66,70 71,55" />
+    </group>
+    <group>
+        <path android:fillColor="#FCF8EF" android:pathData="M42,29h24a6,6 0 0 1 6,6v38a6,6 0 0 1 -6,6h-24a6,6 0 0 1 -6,-6v-38a6,6 0 0 1 6,-6z" />
+        <path android:fillColor="#1B9A6B" android:pathData="M54,43 a8,11 0 1 0 0.01,0 z" />
+        <path android:fillColor="#FCF8EF" android:pathData="M54,50 a4,4 0 1 0 0.01,0 z" />
+        <path android:fillColor="#1B9A6B" android:pathData="M54,58 a5,5 0 1 0 0.01,0 z" />
+    </group>
+</vector>
