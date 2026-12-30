@@ -12,23 +12,30 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Web status page (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.2.0. The game rules and UI are covered by 30 host tests (`blood test`), CI
+> Status: v0.3.0. The game rules and UI are covered by 36 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploy the web page. The
-> Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0 updater path
+> Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
 > exercised on a phone here. The Linux updater is tested end to end under Xvfb.
 
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/game.png" width="30%" alt="A fresh game: four stats chips and twelve cards">
+  <img src="screenshots/home.png" width="30%" alt="Home menu with Full game and Find the third modes">
   &nbsp;
+  <img src="screenshots/game.png" width="30%" alt="Full game: compact stats bar with separators, deck board">
+  &nbsp;
+  <img src="screenshots/third.png" width="30%" alt="Find the third: two given cards and six options">
+</p>
+<p align="center">
   <img src="screenshots/picked.png" width="30%" alt="Two cards picked, outlined in gold">
   &nbsp;
   <img src="screenshots/hint.png" width="30%" alt="Hint pressed: three cards outlined in blue">
+  &nbsp;
+  <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
 </p>
 <p align="center">
-  <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
+  <img src="screenshots/confirm.png" width="30%" alt="New Game confirmation popup">
   &nbsp;
   <img src="screenshots/game-over.png" width="30%" alt="Game over panel with the final stats">
   &nbsp;
@@ -37,9 +44,9 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 
 These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
-layout and drawing code that ships in the Android APK. The `hint`, `picked`, `invalid`,
-`game-over` and `update` frames are produced by `--demo <state>` through the same
-update/pick code.
+layout and drawing code that ships in the Android APK. The states are produced by
+`--demo <state>` through the same update/pick code (`home`, `fresh`, `third`, `picked`,
+`hint`, `invalid`, `confirm`, `over`, `update`).
 
 ## What it does
 
@@ -49,9 +56,25 @@ update/pick code.
 - **Set rules in the type system.** A card is a base-3 code: shape (diamond, oval,
   squiggle), colour (red, green, purple), shading (solid, striped, open), count (1–3).
   Three cards form a set when every attribute sums to 0 mod 3.
+- **Home menu and practice modes.** The app opens on a home menu with two modes:
+  **Full game** (the 81-card table below) and **Find the third** (two cards of a set are
+  given; pick the one completing card from six options — correct answers advance to a
+  fresh pair, wrong picks count a miss and clear, hints highlight the answer; endless
+  practice). A small back/menu button in the game returns to the modes menu. More modes
+  can be added as further `MODE_*` constants and home cards.
+- **Compact top bar.** In-game there is no persistent title header: one slim row has the
+  menu button and four stats separated by thin dividers instead of individual chips/cards,
+  freeing ~60 pt of vertical space for cards.
+- **Rolling clock.** The time stat is a fixed-width `MM:SS` display whose changed digits
+  roll vertically on a clipped wheel (old digit slides up and out, new digit slides up
+  from below with a soft edge fade) and settles with an ease-out curve; reduced-motion
+  snaps the values.
 - **Practice feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
   three extra cards were dealt); hints outline one real set in blue for 2.8 s.
+- **New Game asks first.** The New Game button opens a confirmation panel ("Start a new
+  game?" — Cancel / New Game) so an accidental tap does not wipe the round; Play Again on
+  the game-over panel still starts immediately.
 - **Animations from Blood's `pkg/motion`.** Cards fade/slide in when dealt and pop to
   1.04× when selected or 0.96× on a mistake; replacement cards keyed by card code pop in;
   the status line and game-over panel fade/slide in; buttons and the update banner use
@@ -129,15 +152,15 @@ on the web, this `set_core` UI can be wired to a real Blood browser host.
 ```
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
-  game_tests.blood       11 unit tests (rules, deck, random play-out, restarts)
-  state.blood            State, Msg, update, snapshot/restore, updater state, demo states
+  game_tests.blood       13 unit tests (rules, deck, random play-out, restarts, find-third)
+  state.blood            State, Msg, update (modes, confirmation, clock), snapshot/restore
   theme.blood            colours, fonts and text styles
-  layout.blood           grid fitting, clock text, status text/token, banner visibility
+  layout.blood           grid fitting, clock digits/progress, status text/token, banner visibility
   view.blood             header, stats, cards, board, footer, update banner, game over
   symbols.blood          SVG symbol definitions + decode baked masks into 27 GPU textures
   symbol_masks.blood     generated by tools/masks: 9 base64 alpha masks (no runtime SVG)
   updater.blood          pure release-tag parsing and version comparison
-  ui_tests.blood         16 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         20 headless UI tests (real scene, fake shell + text)
   updater_tests.blood    3 updater/version tests
 tools/masks/             build-time generator: SVG docs -> pkg/svg -> base64 masks
 web/                     set_web — shared game rules compiled to wasm32-unknown-unknown
@@ -216,8 +239,9 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ./build/set-linux --demo hint --headless-render hint.png --frames 2
 ```
 
-`--demo` accepts `fresh` (default), `picked`, `invalid`, `hint`, `over` and `update`.
-Headless renders skip the updater and are deterministic. Install only the static archive
+`--demo` accepts `home`, `fresh` (default), `third`, `picked`, `invalid`, `hint`, `over`,
+`confirm` and `update`. A normal interactive launch opens the home menu; headless renders
+skip the updater and are deterministic. Install only the static archive
 (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
 shared library beside the archive would be preferred and the binary would then need it at
 run time.
@@ -245,7 +269,7 @@ rules self-check in Wasm, and the game-logic exports are documented at the top o
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (30 tests); builds `libset.so` + the Java updater shim and packages the APK with
+  (36 tests); builds `libset.so` + the Java updater shim and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -263,7 +287,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.2.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.3.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -298,7 +322,7 @@ APK with `aapt2`, `zipalign -P 16` and `apksigner`. It points `BLOOD_CC` at the 
 ## Tests
 
 ```sh
-blood test     # 30 tests, all on the host, no Android tools or GPU needed
+blood test     # 36 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -310,9 +334,12 @@ moves. `core/ui_tests.blood` drives the real `ui.Scene` with `ui.FakeShell` and
 presented coordinates, advances timers, plays a game to the end, restarts from the
 game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
-(`wants_frame_now()`), and round-trips the snapshot (clearing runtime image ids/updater
-state). `core/updater_tests.blood` covers release-tag parsing, version comparison and
-updater report transitions.
+(`wants_frame_now()`), exercises the home menu, both modes, the find-the-third mistake/
+hint/correct flow, the New Game confirmation cancel/confirm paths, and verifies that a
+clock second change paints two rolling digit faces with edge fade and requests roll
+frames, and round-trips the snapshot (clearing runtime image ids/updater state).
+`core/updater_tests.blood` covers release-tag parsing, version comparison and updater
+report transitions.
 
 The Linux updater was also exercised manually end to end: a local test server advertised
 a newer release, the app downloaded the fake asset in the background, the banner appeared,

@@ -221,3 +221,44 @@ test "a random simulation with mistakes and restarts stays consistent" {
     }
     let _ = reverse(g, 0u64, 1u64, 2u64)
 }
+
+test "completion_card completes every distinct pair uniquely" {
+    for a_code in 0..81u64 {
+        for b_code in 0..81u64 {
+            if a_code == b_code { continue }
+            let a = setgame.Card.from_code(a_code.to_u8())
+            let b = setgame.Card.from_code(b_code.to_u8())
+            let c = setgame.completion_card(a, b)
+            assert c != a && c != b
+            assert setgame.forms_set(a, b, c)
+            assert setgame.completion_card(b, a) == c
+        }
+    }
+}
+
+test "find-the-third puzzles have six unique options with the completion once" {
+    for seed in 1..=40u64 {
+        let p = setgame.Puzzle.fresh(seed * 7919u64)
+        assert p.a != p.b
+        assert p.answer == setgame.completion_card(p.a, p.b)
+        assert setgame.forms_set(p.a, p.b, p.answer)
+        assert p.options.len() == 6u64
+        assert p.answer_idx < 6u64
+        assert p.options[p.answer_idx] == p.answer
+        let matches: u64 = 0u64
+        for i in 0..p.options.len() {
+            let c = p.options[i]
+            assert c != p.a && c != p.b
+            if c == p.answer { matches += 1u64 }
+            for j in i + 1..p.options.len() {
+                assert p.options[j] != c
+            }
+        }
+        assert matches == 1u64
+        let again = setgame.Puzzle.fresh(seed * 7919u64)
+        assert again.options.len() == p.options.len()
+        assert again.answer_idx == p.answer_idx
+        assert again.answer == p.answer
+        assert again.a == p.a && again.b == p.b
+    }
+}

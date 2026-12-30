@@ -240,3 +240,80 @@ pub fn Game.restart(mut g: Game, seed: u64) {
     g.deck = next.deck
     g.phase = next.phase
 }
+
+/// The unique card that completes a set with `a` and `b` (each base-3 attribute digit is
+/// `-(x + y) mod 3`).
+pub fn completion_card(a: Card, b: Card) -> Card {
+    let code: u8 = 0u8
+    for step in [1u8, 3u8, 9u8, 27u8] {
+        let x = (a.code / step) % 3u8
+        let y = (b.code / step) % 3u8
+        let z = (3u8 - (x + y) % 3u8) % 3u8
+        code = code + z * step
+    }
+    Card.from_code(code)
+}
+
+/// One "find the third card" puzzle: two given cards that belong to a set, the unique
+/// completing card and a shuffled row of options containing that answer once.
+@derive(std.Json)
+pub struct Puzzle {
+    pub a: Card = Card.from_code(0u8)
+    pub b: Card = Card.from_code(0u8)
+    pub answer: Card = Card.from_code(0u8)
+    pub options: Vec<Card> = []
+    pub answer_idx: u64 = 0u64
+}
+
+priv fn next_rand(state: u64) -> (u64, u64) {
+    let x = if state == 0u64 { 0x9E3779B97F4A7C15u64 } else { state }
+    let y = x ^ (x << 13u64)
+    let z = y ^ (y >> 7u64)
+    let w = z ^ (z << 17u64)
+    (w, w)
+}
+
+fn contains_card(cards: [Card], card: Card) -> bool {
+    for c in cards {
+        if c == card { return true }
+    }
+    false
+}
+
+/// Deterministic puzzle for `seed`: two distinct given cards and six unique options
+/// (the completion plus five distractors, none equal to a given card), shuffled.
+pub fn Puzzle.fresh(seed: u64) -> Puzzle {
+    let st = if seed == 0u64 { 0x9E3779B97F4A7C15u64 } else { seed }
+    let (st1, r1) = next_rand(st)
+    let a = Card.from_code((r1 % 81u64).to_u8())
+    let (st2, r2) = next_rand(st1)
+    let b = Card.from_code(((r2 % 80u64) + if (r2 % 81u64) >= a.code.to_u64() { 1u64 } else { 0u64 }).to_u8())
+    let answer = completion_card(a, b)
+    let options: Vec<Card> = [answer]
+    let state = st2
+    let guard: u64 = 0u64
+    while options.len() < 6u64 && guard < 400u64 {
+        let (next, r) = next_rand(state)
+        state = next
+        guard += 1u64
+        let c = Card.from_code((r % 81u64).to_u8())
+        if c == a || c == b || c == answer || contains_card(options.view_of(), c) { continue }
+        options.push(c)
+    }
+    // Fisher-Yates shuffle so the answer position varies with the seed.
+    let i = options.len()
+    while i > 1u64 {
+        i -= 1u64
+        let (next, r) = next_rand(state)
+        state = next
+        let j = r % (i + 1u64)
+        let tmp = options[i]
+        options[i] = options[j]
+        options[j] = tmp
+    }
+    let answer_idx: u64 = 0u64
+    for k in 0..options.len() {
+        if options[k] == answer { answer_idx = k }
+    }
+    Puzzle { a, b, answer, options, answer_idx }
+}

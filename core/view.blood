@@ -1,6 +1,13 @@
 /// Screen layout and drawing for the Set practice app.
 namespace setui
 
+const GAME_CHROME_H: f32 = 164.0
+const BANNER_EXTRA: f32 = 48.0
+const CLOCK_ROW_H: f32 = 22.0
+const CLOCK_COL_W: f32 = 11.0
+const CLOCK_SIZE: f32 = 16.5
+const CLOCK_COLON_W: f32 = 5.5
+
 /// Image handle of the symbol texture for `shape` × `shading` × `color` (0 = not uploaded).
 pub fn State.symbol_image(s: State, shape: u8, shading: u8, color: u8) -> ui.ImageId {
     let idx = shape.to_u64() * 9u64 + shading.to_u64() * 3u64 + color.to_u64()
@@ -8,73 +15,128 @@ pub fn State.symbol_image(s: State, shape: u8, shading: u8, color: u8) -> ui.Ima
     ui.ImageId { raw }
 }
 
-fn header(mut v: ui.View<Msg>, s: State, ink: ui.Color) {
-    let title_font = ui.Font {
-        letter_spacing: 1.5
-        ..ui.Font.aligned(29.0, ui.FACE_BOLD, .Left)
-    }
-    let title_style = v.style(text_style(title_font, ink))
-    let tag_font = ui.Font {
-        letter_spacing: 1.2
-        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
-    }
-    let tag_style = v.style(ui.Style {
-        font: tag_font
-        color: .Some(col_mint())
-        bg: .Some(rgba(0xFF_FFFF, 0.09))
-        radius: 7.0
-        pad: ui.Insets.xy(8.0, 4.5)
-    })
-    let deck_font = ui.Font {
-        letter_spacing: 0.4
-        ..ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right)
-    }
-    let deck_style = v.style(ui.Style {
-        font: deck_font
-        color: .Some(if s.game.deck.is_empty() { col_gold() } else { ink })
-        bg: .Some(rgba(0xFF_FFFF, 0.07))
-        radius: 11.0
-        pad: ui.Insets.xy(11.0, 7.0)
-    })
-    v.row("header", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
-        v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
-            v.text("title", "SET", title_style)
-            v.text("tag", "PRACTICE", tag_style)
+// --- shared bits -----------------------------------------------------------
+
+fn draw_symbols(mut v: ui.View<Msg>, s: State, c: setgame.Card, cw: f32) {
+    let sw = cw * 0.64
+    let sh = sw * SYMBOL_ASPECT
+    let gap = std.num.max<f32>(2.0, cw * 0.045)
+    let count = c.count().to_u64()
+    v.col("symbols", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap }) { mut v =>
+        for k in 0..count {
+            v.image("s$k", ui.Size { w: sw, h: sh }, s.symbol_image(c.shape(), c.shading(), c.color()))
         }
-        v.text("deck", if s.game.deck.is_empty() { "Last cards" } else { "Deck ${s.game.deck.len()}" }, deck_style)
     }
 }
 
-fn chip(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
-    let value_style = v.style(text_style(font_center(19.0, ui.FACE_BOLD), ink))
+fn divider(mut v: ui.View<Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(rgba(0xFF_FFFF, 0.14)) })
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: st })
+    v.decorative()
+}
+
+// --- top bar and rolling clock --------------------------------------------
+
+fn clock_face(mut v: ui.View<Msg>, key: str, digit: u64, offset_faces: f32, fade: f32, ink: ui.Color) {
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(CLOCK_SIZE, ui.FACE_TABULAR_MONO, .Center)
+        color: .Some(ink)
+    })
+    v.text_box(key, "$digit", .Fill, .Fill, st)
+    if offset_faces != 0.0 {
+        let _ = v.slide_text(0.0, offset_faces * CLOCK_ROW_H, fade)
+    }
+}
+
+fn clock_wheel(mut v: ui.View<Msg>, key: str, prev: u64, cur: u64, progress: f32, ink: ui.Color) {
+    let cell_st = v.style(ui.Style { clip_children: true })
+    v.col(key, ui.Box { w: .Fixed(CLOCK_COL_W), h: .Fixed(CLOCK_ROW_H) }) { mut v =>
+        v.stack("w", ui.Box { w: .Fill, h: .Fill, style: cell_st }) { mut v =>
+            v.decorative()
+            if progress < 1.0 && prev != cur {
+                let room = std.num.max<f32>(0.0, 0.5 * (CLOCK_ROW_H - 0.73 * CLOCK_SIZE) - 0.5)
+                let fade = std.num.min<f32>(room, std.num.max<f32>(0.12 * CLOCK_SIZE, 2.5))
+                // Old digit rolls up and out, new digit rolls up from below.
+                clock_face(mut v, "old", prev, -progress, fade, ink)
+                clock_face(mut v, "new", cur, 1.0 - progress, fade, ink)
+            } else {
+                clock_face(mut v, "new", cur, 0.0, 0.0, ink)
+            }
+        }
+    }
+}
+
+fn clock_colon(mut v: ui.View<Msg>, ink: ui.Color) {
+    let st = v.style(text_style(font_center(CLOCK_SIZE, ui.FACE_BOLD), ink))
+    v.col("colon", ui.Box { w: .Fixed(CLOCK_COLON_W), h: .Fixed(CLOCK_ROW_H), align: .Center, justify: .Center }) { mut v =>
+        v.text("c", ":", st)
+    }
+}
+
+fn clock_cell(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
     let label_font = ui.Font {
         letter_spacing: 0.9
         ..ui.Font.aligned(8.8, ui.FACE_BOLD, .Center)
     }
     let label_style = v.style(text_style(label_font, quiet))
-    let chip_style = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.075))
-        radius: 14.0
-        border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.06))
-    })
-    v.col(key, ui.Box {
-        w: .Fill, h: .Fill, style: chip_style, align: .Center, justify: .Center, gap: 0.0
-    }) { mut v =>
+    let cur = clock_digits(s.clock_secs)
+    let prev = clock_digits(s.clock_prev_secs)
+    let progress = clock_progress(s, now)
+    v.col("time", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
+        v.row("clock", ui.Box { w: .Hug, h: .Fixed(CLOCK_ROW_H), align: .Center, gap: 0.0 }) { mut v =>
+            v.decorative()
+            for i in 0..4u64 {
+                if i == 2u64 { clock_colon(mut v, ink) }
+                clock_wheel(mut v, "d$i", prev[i], cur[i], progress, ink)
+            }
+        }
+        v.text("l", "TIME", label_style)
+    }
+}
+
+fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
+    let value_style = v.style(text_style(font_center(18.0, ui.FACE_BOLD), ink))
+    let label_font = ui.Font {
+        letter_spacing: 0.9
+        ..ui.Font.aligned(8.8, ui.FACE_BOLD, .Center)
+    }
+    let label_style = v.style(text_style(label_font, quiet))
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
         v.text("v", value, value_style)
         v.text("l", label, label_style)
     }
 }
 
-fn stats(mut v: ui.View<Msg>, s: State, now_ns: u64, ink: ui.Color, quiet: ui.Color) {
-    let time = time_text(elapsed_ns(s, now_ns))
-    v.row("stats", ui.Box { w: .Fill, h: .Fixed(56.0), gap: 8.0 }) { mut v =>
-        chip(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
-        chip(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
-        chip(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
-        chip(mut v, "time", time, "TIME", ink, quiet)
+fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
+    let menu_label = v.style(text_style(font_center(20.0, ui.FACE_BOLD), ink))
+    let menu_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.13))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.18))
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    v.row("top", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 8.0, align: .Center }) { mut v =>
+        v.row("menu", ui.Box {
+            w: .Fixed(32.0), h: .Fixed(32.0), style: menu_box, align: .Center, justify: .Center
+        }) { mut v =>
+            v.on_click(Msg.GoHome)
+            v.text("l", "‹", menu_label)
+        }
+        v.row("stats", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, gap: 0.0 }) { mut v =>
+            stat_cell(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+            divider(mut v, "sep1")
+            stat_cell(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+            divider(mut v, "sep2")
+            stat_cell(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+            divider(mut v, "sep3")
+            clock_cell(mut v, s, now, ink, quiet)
+        }
     }
 }
+
+// --- full game board -------------------------------------------------------
 
 fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
     let c = s.game.board[idx]
@@ -114,23 +176,12 @@ fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
         fade_enter: true
         enter_dy: 6.0
     })
-    let sw = cw * 0.64
-    let sh = sw * SYMBOL_ASPECT
-    let gap = std.num.max<f32>(2.0, cw * 0.045)
-    let shape = c.shape()
-    let shading = c.shading()
-    let color = c.color()
-    let count = c.count().to_u64()
     // `c$idx` is the stable slot for taps and tests; `card_${code}` remounts when a
     // card is replaced so the new card pops in.
     v.stack("c$idx", ui.Box { w: .Fixed(cw), h: .Fixed(ch) }) { mut v =>
         v.on_click(Msg.Pick(idx))
         v.stack("card_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
-            v.col("symbols", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap }) { mut v =>
-                for k in 0..count {
-                    v.image("s$k", ui.Size { w: sw, h: sh }, s.symbol_image(shape, shading, color))
-                }
-            }
+            draw_symbols(mut v, s, c, cw)
         }
     }
 }
@@ -139,8 +190,8 @@ fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let n = s.game.board.len()
     if n == 0u64 { return }
     let aw = vp.w - 32.0
-    let banner_extra = if update_banner_visible(s) { 50.0 } else { 0.0 }
-    let ah = vp.h - 246.0 - banner_extra - s.safe_top - s.safe_bottom
+    let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
+    let ah = vp.h - GAME_CHROME_H - banner_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
     v.col("grid", ui.Box {
         w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center
@@ -159,6 +210,107 @@ fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
         }
     }
 }
+
+// --- find-the-third mode ---------------------------------------------------
+
+fn given_card(mut v: ui.View<Msg>, s: State, key: str, c: setgame.Card, cw: f32, ch: f32) {
+    let radius = std.num.max<f32>(8.0, cw * 0.095)
+    let st = v.style(ui.Style {
+        bg: .Some(col_card())
+        radius
+        border_w: 1.0
+        border: .Some(col_card_edge())
+        shadow_blur: 12.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.18
+        animate: true
+        transition: .Curve(motion.POP.enter)
+        fade_enter: true
+        enter_dy: 6.0
+    })
+    v.stack("given_$key", ui.Box { w: .Fixed(cw), h: .Fixed(ch) }) { mut v =>
+        v.stack("g_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            draw_symbols(mut v, s, c, cw)
+        }
+    }
+}
+
+fn option_card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
+    let c = s.options[idx]
+    let wrong = s.error && s.chosen_wrong == idx.to_i64()
+    let hinted = s.hint_active && idx == s.hint_a
+    let bg = if wrong { col_card_error() } else if hinted { col_card_selected() } else { col_card() }
+    let edge = if wrong {
+        col_error_edge()
+    } else if hinted {
+        col_hint_edge()
+    } else {
+        col_card_edge()
+    }
+    let border_w = if wrong || hinted { 3.0 } else { 1.0 }
+    let radius = std.num.max<f32>(8.0, cw * 0.095)
+    let scale = if wrong { 0.955 } else if hinted { 1.035 } else { 1.0 }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        radius
+        border_w
+        border: .Some(edge)
+        shadow_blur: 12.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.20
+        scale
+        animate: true
+        transition: .Curve(motion.POP.enter)
+        fade_enter: true
+        enter_dy: 6.0
+    })
+    v.stack("opt$idx", ui.Box { w: .Fixed(cw), h: .Fixed(ch) }) { mut v =>
+        v.on_click(Msg.PickOption(idx))
+        v.stack("ocard_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            draw_symbols(mut v, s, c, cw)
+        }
+    }
+}
+
+fn third_board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
+    let given_w = 86.0
+    let given_h = given_w / CARD_ASPECT
+    let n = s.options.len()
+    let aw = vp.w - 32.0
+    let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
+    let ah = vp.h - GAME_CHROME_H - 166.0 - banner_extra - s.safe_top - s.safe_bottom
+    let g = fit_grid(n, aw, ah)
+    let label_font = ui.Font {
+        letter_spacing: 1.3
+        ..ui.Font.aligned(9.0, ui.FACE_BOLD, .Center)
+    }
+    let label_style = v.style(text_style(label_font, col_quiet()))
+    v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.text("given_label", "GIVEN PAIR — FIND THE THIRD", label_style)
+            v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 12.0, align: .Center }) { mut v =>
+                given_card(mut v, s, "a", s.pair_a, given_w, given_h)
+                given_card(mut v, s, "b", s.pair_b, given_w, given_h)
+            }
+        }
+        v.col("options", ui.Box { w: .Fill, h: .Hug, gap: g.gy, align: .Center, justify: .Center }) { mut v =>
+            for r in 0..g.rows {
+                let first = r * g.cols
+                if first >= n { break }
+                let in_row = std.num.min<u64>(g.cols, n - first)
+                v.row_ix(r, ui.Box {
+                    w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
+                }) { mut v =>
+                    for c in 0..in_row {
+                        option_card(mut v, s, first + c, g.cw, g.ch)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- shared footer and overlays --------------------------------------------
 
 fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let status_style = v.style(ui.Style {
@@ -204,7 +356,7 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
             v.row("new", ui.Box {
                 w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center
             }) { mut v =>
-                v.on_click(Msg.NewGame)
+                v.on_click(Msg.AskNewGame)
                 v.text("l", "New Game", new_label)
             }
         }
@@ -361,6 +513,159 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     }
 }
 
+fn confirm_new_game(mut v: ui.View<Msg>, ink: ui.Color, quiet: ui.Color) {
+    let backdrop = v.style(ui.Style {
+        bg: .Some(rgba(0x03100E, 0.66))
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let panel = v.style(ui.Style {
+        bg: .Some(col_panel())
+        radius: 22.0
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.12))
+        pad: ui.Insets.all(18.0)
+        shadow_blur: 32.0
+        shadow_dy: 12.0
+        shadow_alpha: 0.40
+        fade_enter: true
+        enter_dy: 14.0
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    let title = v.style(text_style(font_center(19.0, ui.FACE_BOLD), ink))
+    let detail = v.style(text_style(font_center(12.5, ui.FACE_MEDIUM), quiet))
+    let cancel_label = v.style(text_style(font_center(14.0, ui.FACE_BOLD), ink))
+    let cancel_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.085))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.18))
+        radius: 14.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let yes_label = v.style(text_style(font_center(14.0, ui.FACE_BOLD), col_primary_ink()))
+    let yes_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(col_gold_hover())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 14.0
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    v.col("confirm", ui.Box {
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+    }) { mut v =>
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
+            v.text("title", "Start a new game?", title)
+            v.text_box("detail", "Your current score and timer will be reset.", .Fill, .Hug, detail)
+            v.row("buttons", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 10.0 }) { mut v =>
+                v.row("cancel", ui.Box {
+                    w: .Fill, h: .Fill, style: cancel_box, align: .Center, justify: .Center
+                }) { mut v =>
+                    v.on_click(Msg.CancelNewGame)
+                    v.text("l", "Cancel", cancel_label)
+                }
+                v.row("yes", ui.Box {
+                    w: .Fill, h: .Fill, style: yes_box, align: .Center, justify: .Center
+                }) { mut v =>
+                    v.on_click(Msg.NewGame)
+                    v.text("l", "New Game", yes_label)
+                }
+            }
+        }
+    }
+}
+
+// --- home menu -------------------------------------------------------------
+
+fn mode_card(mut v: ui.View<Msg>, key: str, title_text: str, detail_text: str, mode: u64, box_st: ui.StyleId, title_st: ui.StyleId, detail_st: ui.StyleId, chev_st: ui.StyleId) {
+    v.row(key, ui.Box {
+        w: .Fill, h: .Hug, style: box_st, align: .Center, justify: .SpaceBetween, gap: 10.0,
+        pad: ui.Insets.xy(18.0, 15.0)
+    }) { mut v =>
+        v.on_click(Msg.StartMode(mode))
+        v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start }) { mut v =>
+            v.text("title", title_text, title_st)
+            v.text_box("detail", detail_text, .Fill, .Hug, detail_st)
+        }
+        v.text("go", "›", chev_st)
+    }
+}
+
+fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let title_font = ui.Font {
+        letter_spacing: 1.5
+        ..ui.Font.aligned(34.0, ui.FACE_BOLD, .Left)
+    }
+    let title_style = v.style(text_style(title_font, ink))
+    let tag_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(10.0, ui.FACE_BOLD, .Left)
+    }
+    let tag_style = v.style(ui.Style {
+        font: tag_font
+        color: .Some(col_mint())
+        bg: .Some(rgba(0xFF_FFFF, 0.09))
+        radius: 7.0
+        pad: ui.Insets.xy(8.0, 4.5)
+    })
+    let subtitle_style = v.style(text_style(font(14.0, ui.FACE_MEDIUM), quiet))
+    let mode_title = v.style(text_style(font(18.0, ui.FACE_BOLD), ink))
+    let mode_detail = v.style(text_style(font(12.5, ui.FACE_MEDIUM), quiet))
+    let mode_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.11))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.12))
+        radius: 18.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+        fade_enter: true
+        enter_dy: 10.0
+    })
+    let chev_style = v.style(text_style(font(24.0, ui.FACE_MEDIUM), quiet))
+    let more_style = v.style(text_style(font(12.0, ui.FACE_MEDIUM), quiet))
+    v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start, justify: .Start }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.text("title", "SET", title_style)
+            v.text("tag", "PRACTICE", tag_style)
+        }
+        v.text_box("subtitle", "Choose a practice mode", .Fill, .Hug, subtitle_style)
+        v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+            mode_card(
+                mut v,
+                "mode_full",
+                "Full game",
+                "Find sets on the table. 81 cards, extra cards dealt when stuck, finish the deck.",
+                MODE_FULL,
+                mode_box,
+                mode_title,
+                mode_detail,
+                chev_style
+            )
+            mode_card(
+                mut v,
+                "mode_third",
+                "Find the third",
+                "Two cards of a set are given — pick the one card that completes it.",
+                MODE_FIND_THIRD,
+                mode_box,
+                mode_title,
+                mode_detail,
+                chev_style
+            )
+        }
+        v.text_box("more", "More practice modes will land here.", .Fill, .Hug, more_style)
+    }
+}
+
 /// Draw the whole screen for state `s` at frame time `v.now_ns`.
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let vp = v.vp()
@@ -385,13 +690,23 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if update_banner_visible(s) {
                 update_banner(mut v, s, quiet)
             }
-            header(mut v, s, ink)
-            stats(mut v, s, now, ink, quiet)
-            board(mut v, s, vp)
-            footer(mut v, s, ink, quiet)
+            if s.screen == SCREEN_HOME {
+                home(mut v, s, ink, quiet)
+            } else {
+                top_bar(mut v, s, now, ink, quiet)
+                if s.mode == MODE_FIND_THIRD {
+                    third_board(mut v, s, vp)
+                } else {
+                    board(mut v, s, vp)
+                }
+                footer(mut v, s, ink, quiet)
+            }
         }
-        if s.game.phase == setgame.Phase.Finished {
+        if s.screen == SCREEN_GAME && s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
             game_over(mut v, s, ink, quiet)
+        }
+        if s.screen == SCREEN_GAME && s.confirm_new {
+            confirm_new_game(mut v, ink, quiet)
         }
     }
 }

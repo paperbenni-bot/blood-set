@@ -4,7 +4,7 @@
 /// PNG renders (`--headless-render out.png --frames N`).
 Package {
     name: "set_linux"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "set_linux.main"
     caps: [.Env, .Net, .Clock, .Random, .Scheduler, .Fs, .Process]
     ffi: Ffi {}

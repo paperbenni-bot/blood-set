@@ -16,6 +16,15 @@ priv fn card_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
     .None
 }
 
+priv fn option_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
+    let options = ui.key("root").child("main").child("third").child("options")
+    for r in 0..4u64 {
+        let id = options.index(r).child("opt$idx")
+        if center_of(w, id) is .Some(pt) { return .Some(pt) }
+    }
+    .None
+}
+
 priv fn tap(mut w: ui.Scene<setui.Msg>, mut st: setui.State, x: f32, y: f32) {
     w.input_with(mut st, ui.Input.Down { x, y }, setui.draw, setui.on)
     w.input_with(mut st, ui.Input.Up { x, y }, setui.draw, setui.on)
@@ -153,6 +162,25 @@ test "new game resets counters and reshuffles" {
     let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
     let .Some((nx, ny)) = center_of(w, new_id) else { assert false; return }
     tap(mut w, mut st, nx, ny)
+    // New Game asks for confirmation first; Cancel keeps the game.
+    assert st.confirm_new
+    assert st.game.sets == 1u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let cancel_id = ui.key("root").child("confirm").child("panel").child("buttons").child("cancel")
+    let .Some((cx, cy)) = center_of(w, cancel_id) else { assert false; return }
+    tap(mut w, mut st, cx, cy)
+    assert !st.confirm_new
+    assert st.game.sets == 1u64
+    assert st.seed == old_seed
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((nx2, ny2)) = center_of(w, new_id) else { assert false; return }
+    tap(mut w, mut st, nx2, ny2)
+    assert st.confirm_new
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let yes_id = ui.key("root").child("confirm").child("panel").child("buttons").child("yes")
+    let .Some((yx, yy)) = center_of(w, yes_id) else { assert false; return }
+    tap(mut w, mut st, yx, yy)
+    assert !st.confirm_new
     assert st.game.sets == 0u64
     assert st.game.mistakes == 0u64
     assert st.game.hints == 0u64
@@ -240,7 +268,7 @@ test "grid fit keeps cards inside the area for every board size" {
     }
 }
 
-test "safe-area insets keep the header below a notch and the buttons above the nav bar" {
+test "safe-area insets keep the top bar below a notch and the buttons above the nav bar" {
     let st = setui.State.new(11u64)
     st.safe_top = 44.0
     st.safe_bottom = 24.0
@@ -248,22 +276,22 @@ test "safe-area insets keep the header below a notch and the buttons above the n
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    let title = ui.key("root").child("main").child("header").child("brand").child("title")
-    let .Some(title_row) = w.slab.shown.find(title) else { assert false; return }
-    let tr = w.slab.shown.presented[title_row]
+    let top = ui.key("root").child("main").child("top")
+    let .Some(top_row) = w.slab.shown.find(top) else { assert false; return }
+    let tr = w.slab.shown.presented[top_row]
     assert tr.y >= 12.0 + 44.0 - 0.5
     let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
     let .Some(new_row) = w.slab.shown.find(new_id) else { assert false; return }
     let nr = w.slab.shown.presented[new_row]
     assert nr.y + nr.h <= 860.0 - (12.0 + 24.0) + 0.5
     for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
-    // Without insets the header sits higher up.
+    // Without insets the top bar sits higher up.
     let plain = setui.State.new(11u64)
     let w2 = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
     w2.prefer(.Instant)
     let sh2 = ui.FakeShell {}
     let _ = w2.step_with(plain, mut sh2, ui.OutlineText {}, setui.draw)
-    let .Some(plain_row) = w2.slab.shown.find(title) else { assert false; return }
+    let .Some(plain_row) = w2.slab.shown.find(top) else { assert false; return }
     assert tr.y - w2.slab.shown.presented[plain_row].y >= 44.0 - 0.5
 }
 
@@ -361,4 +389,140 @@ test "selecting a card animates instead of snapping" {
     tap(mut w, mut st, x, y)
     assert st.game.selected.len() == 1u64
     assert w.wants_frame_now()
+}
+
+
+test "home menu starts the full game or find-the-third and returns home" {
+    let st = setui.State.new_home(31u64)
+    assert st.screen == setui.SCREEN_HOME
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let modes = ui.key("root").child("main").child("home").child("modes")
+    let full = modes.child("mode_full")
+    let third = modes.child("mode_third")
+    let .Some((fx, fy)) = center_of(w, full) else { assert false; return }
+    let .Some((tx, ty)) = center_of(w, third) else { assert false; return }
+    // Find the third starts a puzzle with six options.
+    tap(mut w, mut st, tx, ty)
+    assert st.screen == setui.SCREEN_GAME
+    assert st.mode == setui.MODE_FIND_THIRD
+    assert st.options.len() == 6u64
+    assert st.third == setgame.completion_card(st.pair_a, st.pair_b)
+    assert setgame.forms_set(st.pair_a, st.pair_b, st.third)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let menu = ui.key("root").child("main").child("top").child("menu")
+    let .Some((mx, my)) = center_of(w, menu) else { assert false; return }
+    // The compact top bar has no big title header.
+    assert center_of(w, ui.key("root").child("main").child("header")) is .None
+    tap(mut w, mut st, mx, my)
+    assert st.screen == setui.SCREEN_HOME
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((fx2, fy2)) = center_of(w, full) else { assert false; return }
+    tap(mut w, mut st, fx2, fy2)
+    assert st.screen == setui.SCREEN_GAME
+    assert st.mode == setui.MODE_FULL
+    assert st.game.board.len() >= 12u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
+}
+
+test "find-the-third counts mistakes, hints and correct completions" {
+    let st = setui.demo_state(0x5E7u64, "third")
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FIND_THIRD
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let wrong = if st.answer_idx == 0u64 { 1u64 } else { 0u64 }
+    let .Some((wx, wy)) = option_center(w, wrong) else { assert false; return }
+    tap(mut w, mut st, wx, wy)
+    assert st.error && st.chosen_wrong == wrong.to_i64()
+    assert st.game.mistakes == 1u64
+    assert st.game.sets == 0u64
+    // Input is blocked while the mistake is shown.
+    let correct = st.answer_idx
+    let .Some((cx, cy)) = option_center(w, correct) else { assert false; return }
+    tap(mut w, mut st, cx, cy)
+    assert st.game.sets == 0u64
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert !st.error && st.chosen_wrong == -1
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    // Hint highlights the completing option.
+    let hint_id = ui.key("root").child("main").child("footer").child("buttons").child("hint")
+    let .Some((hx, hy)) = center_of(w, hint_id) else { assert false; return }
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_active && st.hint_a == st.answer_idx
+    assert st.game.hints == 1u64
+    // The correct option advances the counters and deals a fresh pair of givens.
+    let old_a = st.pair_a
+    let old_b = st.pair_b
+    let .Some((okx, oky)) = option_center(w, st.answer_idx) else { assert false; return }
+    tap(mut w, mut st, okx, oky)
+    assert st.game.sets == 1u64
+    assert st.flash == setui.FLASH_SET
+    assert !st.hint_active
+    assert st.options.len() == 6u64
+    assert st.third == setgame.completion_card(st.pair_a, st.pair_b)
+    assert setgame.forms_set(st.pair_a, st.pair_b, st.third)
+    assert st.pair_a != old_a || st.pair_b != old_b
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert option_center(w, st.answer_idx) is .Some(_)
+}
+
+test "clock digits roll vertically when the second changes" {
+    assert setui.clock_digits(0u64) == [0u64, 0u64, 0u64, 0u64]
+    assert setui.clock_digits(8u64) == [0u64, 0u64, 0u64, 8u64]
+    assert setui.clock_digits(61u64) == [0u64, 1u64, 0u64, 1u64]
+    assert setui.clock_digits(6000u64) == [9u64, 9u64, 5u64, 9u64]
+    let rest = setui.State.new(17u64)
+    rest.clock_secs = 8u64
+    rest.clock_prev_secs = 8u64
+    rest.clock_start_ns = 0u64
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(rest, mut sh, ui.OutlineText {}, setui.draw)
+    let rest_runs = sh.core.fb.runs.len()
+    for r in sh.core.fb.runs { assert r.fade_y == 0.0 }
+    let mid = setui.State.new(17u64)
+    mid.clock_prev_secs = 7u64
+    mid.clock_secs = 8u64
+    mid.clock_start_ns = 1_000_000_000u64
+    assert setui.clock_progress(mid, 1_000_000_000u64) == 0.0
+    let p = setui.clock_progress(mid, 1_130_000_000u64)
+    assert p > 0.0 && p < 1.0
+    assert setui.clock_progress(mid, 1_500_000_000u64) == 1.0
+    let w2 = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w2.now_ns = 1_130_000_000u64
+    let sh2 = ui.Window.headless(.Dark)
+    let _ = w2.step_with(mid, mut sh2, ui.OutlineText {}, setui.draw)
+    // One digit is mid-roll: both the old 7 and new 8 are painted (one extra run).
+    assert sh2.core.fb.runs.len() == rest_runs + 1u64
+    let faded = false
+    for r in sh2.core.fb.runs {
+        if r.fade_y > 0.0 { faded = true }
+    }
+    assert faded
+}
+
+
+test "timer tick moves the clock target and requests roll frames" {
+    let st = setui.State.new(5u64)
+    st.started_ns = setui.now_ns() - 1_500_000_000u64
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let out = setui.on(mut st, .Tick(st.game_no), move cmds)
+    assert st.clock_secs >= 1u64
+    assert st.clock_prev_secs == 0u64
+    assert st.clock_start_ns != 0u64
+    // One timer re-arms the 500 ms clock tick, one keeps the 16 ms roll frames coming.
+    assert out.len() >= 2u64
+    st.reduce_motion = true
+    let cmds2 = ui.Cmds.new<setui.Msg>()
+    st.started_ns = setui.now_ns() - 3_500_000_000u64
+    let _ = setui.on(mut st, .Tick(st.game_no), move cmds2)
+    assert st.clock_secs >= 3u64
+    assert st.clock_prev_secs == st.clock_secs
+    assert st.clock_start_ns == 0u64
 }

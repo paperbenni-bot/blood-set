@@ -1,7 +1,7 @@
 /// Pure layout and text helpers: grid fitting, clock formatting and status copy.
 namespace setui
 
-const CARD_ASPECT: f32 = 0.68
+pub const CARD_ASPECT: f32 = 0.68
 /// Upper bound on the card count so the grid never divides by zero or overflows.
 const MAX_CARDS: u64 = 24u64
 
@@ -49,7 +49,33 @@ pub fn time_text(ns: u64) -> str {
     "$m:${pad2(s)}"
 }
 
+/// Four clock digits MM:SS (clamped to 99:59 so the rolling display stays fixed-width).
+pub fn clock_digits(secs: u64) -> [u64; 4] {
+    let total = std.num.min<u64>(secs, 99u64 * 60u64 + 59u64)
+    let m = total / 60u64
+    let s = total % 60u64
+    [m / 10u64, m % 10u64, s / 10u64, s % 10u64]
+}
+
+/// Eased roll progress (0..1) of the clock digits at frame time `now_ns`.
+pub fn clock_progress(s: State, now_ns: u64) -> f32 {
+    if s.clock_start_ns == 0u64 || s.reduce_motion { return 1.0 }
+    if now_ns <= s.clock_start_ns { return 0.0 }
+    let t = (now_ns - s.clock_start_ns).to_f32() / CLOCK_ANIM_NS.to_f32()
+    if t >= 1.0 { return 1.0 }
+    // Cubic ease-out: quick roll that settles gently.
+    let inv = 1.0 - t
+    1.0 - inv * inv * inv
+}
+
 pub fn status_text(s: State) -> str {
+    if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
+        if s.error { return "Not the third card — try again" }
+        if s.flash == FLASH_SET { return "Correct! Next pair" }
+        if s.flash == FLASH_HINT { return "Hint: the blue card completes it" }
+        if s.hint_active { return "Tap the blue card" }
+        return "Which card completes the set?"
+    }
     if s.error { return "Not a set — pick again" }
     if s.flash == FLASH_SET { return "SET! Nice find" }
     if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
@@ -84,19 +110,25 @@ pub fn status_token(s: State) -> u64 {
         3u64
     } else if s.flash == FLASH_HINT {
         4u64
-    } else if s.game.phase == setgame.Phase.Finished {
+    } else if s.screen == SCREEN_GAME && s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
         5u64
     } else if s.hint_active {
         6u64
     } else {
         7u64
     }
-    let picked = s.game.selected.len() % 4u64
-    // Include the game and hint counters so a fresh game or new hint remounts even with the same copy.
-    kind * 1024u64 + picked * 16u64 + (s.game_no % 8u64) * 2u64 + (s.hint_no % 2u64)
+    let picked = if s.mode == MODE_FIND_THIRD {
+        s.game.sets % 16u64
+    } else {
+        s.game.selected.len() % 4u64
+    }
+    let mode_bit = if s.mode == MODE_FIND_THIRD { 1u64 } else { 0u64 }
+    kind * 4096u64 + mode_bit * 2048u64 + picked * 32u64 + (s.game_no % 8u64) * 2u64 + (s.hint_no % 2u64)
 }
 
-/// Whether the update banner takes a row at the top of the layout.
+/// Whether the update banner takes a row at the top of the current screen.
 pub fn update_banner_visible(s: State) -> bool {
-    s.update_stage != UPDATE_NONE && !s.update_dismissed && s.game.phase == setgame.Phase.Playing
+    if s.update_stage == UPDATE_NONE || s.update_dismissed { return false }
+    if s.screen == SCREEN_HOME { return true }
+    s.game.phase == setgame.Phase.Playing
 }

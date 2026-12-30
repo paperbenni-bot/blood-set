@@ -4,8 +4,9 @@
 ///   set-linux --headless-render out.png --frames 2    offscreen render through wgpu/Vulkan
 ///   set-linux --demo hint --headless-render hint.png --frames 2
 ///
-/// `--demo` plays the game into a named state through `setui.demo_state` so screenshots
-/// can be rendered without a device (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`).
+/// Without arguments the window opens on the home menu. `--demo` plays the game into a
+/// named state through `setui.demo_state` so screenshots can be rendered without a device
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `third`).
 /// In interactive mode a background task checks GitHub for a newer release, downloads it,
 /// and the update banner installs it (replace binary + restart); headless renders skip it.
 namespace set_linux
@@ -28,11 +29,13 @@ fn linux_on(mut s: setui.State, move msg: setui.Msg, move cmds: ui.Cmds<setui.Ms
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Process } fails { std.os.Errno } {
     let args = std.os.args()
     let demo = "fresh"
+    let demo_arg = false
     let headless = false
     let i: u64 = 0u64
     while i < args.len() {
         if args[i] == "--demo" && i + 1u64 < args.len() {
             demo = args[i + 1u64]
+            demo_arg = true
             i += 1u64
         } else if args[i] == "--headless-render" {
             headless = true
@@ -43,7 +46,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
     // otherwise read "<path> (deleted)" when restarting after the atomic rename.
     let exe_path = std.os.self_path()?
     let seed: u64 = if demo == "fresh" { std.perf.now_ns() } else { 0x5E7u64 }
-    let state = setui.demo_state(seed, demo)
+    // Screenshots and explicit --demo states use the demo game; a normal interactive
+    // launch opens the home menu instead.
+    let state = if headless || demo_arg { setui.demo_state(seed, demo) } else { setui.State.new_home(seed) }
     let interactive = !headless
     let updater_dir = if interactive { setupd.ensure_cache_dir() } else { "" }
     if interactive { setupd.reset_status(updater_dir) }

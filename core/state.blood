@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.2.0"
+pub const APP_VERSION: str = "0.3.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -16,22 +16,36 @@ pub const UPDATE_DOWNLOADING: u64 = 1u64
 pub const UPDATE_READY: u64 = 2u64
 pub const UPDATE_FAILED: u64 = 3u64
 
+pub const SCREEN_HOME: u64 = 0u64
+pub const SCREEN_GAME: u64 = 1u64
+
+pub const MODE_FULL: u64 = 0u64
+pub const MODE_FIND_THIRD: u64 = 1u64
+
 const TICK_MS: i64 = 500
 const FLASH_MS: i64 = 1500
 const ERROR_MS: i64 = 800
 const HINT_MS: i64 = 2800
+const CLOCK_FRAME_MS: i64 = 16
+pub const CLOCK_ANIM_NS: u64 = 320_000_000u64
 
 pub const MSG_PICK: u64 = 0u64
 
 @derive(Copy, Eq, Show)
 pub enum Msg {
     Pick(u64)
+    PickOption(u64)
     NewGame
+    AskNewGame
+    CancelNewGame
+    StartMode(u64)
+    GoHome
     Hint
     ClearError(u64)
     ClearFlash(u64)
     ClearHint(u64)
     Tick(u64)
+    ClockFrame(u64)
     DismissUpdate
     InstallUpdate
 }
@@ -52,6 +66,24 @@ pub struct State {
     pub hint_c: u64 = 0u64
     pub seed: u64 = 1u64
     pub game_no: u64 = 1u64
+    /// Home menu (`SCREEN_HOME`) or an active practice screen (`SCREEN_GAME`).
+    pub screen: u64 = SCREEN_GAME
+    /// Practice mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`).
+    pub mode: u64 = MODE_FULL
+    pub confirm_new: bool = false
+    /// Find-the-third puzzle: two given cards, the completion and shuffled options.
+    pub pair_a: setgame.Card = setgame.Card.from_code(0u8)
+    pub pair_b: setgame.Card = setgame.Card.from_code(0u8)
+    pub third: setgame.Card = setgame.Card.from_code(0u8)
+    pub options: Vec<setgame.Card> = []
+    pub answer_idx: u64 = 0u64
+    pub chosen_wrong: i64 = -1
+    /// Rolling clock: displayed second, previous second and the time the roll began.
+    pub clock_secs: u64 = 0u64
+    pub clock_prev_secs: u64 = 0u64
+    pub clock_start_ns: u64 = 0u64
+    pub clock_anim_no: u64 = 0u64
+    pub reduce_motion: bool = false
     /// Safe-area insets in points, set from Android's window insets / display cutout
     /// (status bar and notch at the top, navigation bar at the bottom). Zero on Linux.
     pub safe_top: f32 = 0.0
@@ -85,7 +117,26 @@ pub fn State.new(seed: u64) -> State {
     State { game, seed: s, started_ns: now_ns() }
 }
 
-/// Start a new shuffled game. Timers from the previous game become stale through `game_no`.
+/// Fresh launch state: the home menu, with a valid game parked behind it.
+pub fn State.new_home(seed: u64) -> State {
+    let s = State.new(seed)
+    s.screen = SCREEN_HOME
+    s.started_ns = 0u64
+    s
+}
+
+fn next_puzzle(mut s: State) {
+    s.seed = next_seed(s.seed)
+    let p = setgame.Puzzle.fresh(s.seed)
+    s.pair_a = p.a
+    s.pair_b = p.b
+    s.third = p.answer
+    s.options = p.options
+    s.answer_idx = p.answer_idx
+    s.chosen_wrong = -1
+}
+
+/// Reset counters, timers and the timer animation for a fresh round of the current mode.
 fn reset(mut s: State, seed: u64) {
     s.seed = next_seed(seed)
     s.game.restart(s.seed)
@@ -94,15 +145,36 @@ fn reset(mut s: State, seed: u64) {
     s.error = false
     s.hint_active = false
     s.flash = FLASH_NONE
+    s.confirm_new = false
+    s.chosen_wrong = -1
     s.error_no += 1u64
     s.flash_no += 1u64
     s.hint_no += 1u64
     s.game_no += 1u64
+    s.clock_secs = 0u64
+    s.clock_prev_secs = 0u64
+    s.clock_start_ns = 0u64
+    s.clock_anim_no += 1u64
+    if s.mode == MODE_FIND_THIRD {
+        next_puzzle(mut s)
+    } else {
+        s.options.clear()
+        s.pair_a = setgame.Card.from_code(0u8)
+        s.pair_b = setgame.Card.from_code(0u8)
+        s.third = setgame.Card.from_code(0u8)
+        s.answer_idx = 0u64
+    }
+}
+
+pub fn State.start_mode(mut s: State, mode: u64, seed: u64) {
+    s.mode = if mode == MODE_FIND_THIRD { MODE_FIND_THIRD } else { MODE_FULL }
+    s.screen = SCREEN_GAME
+    reset(mut s, seed)
 }
 
 /// Advice the app hands to the scene after `now_ns` so the clock text refreshes.
 pub fn State.tick_due(s: State) -> Option<u64> {
-    if s.game.phase == setgame.Phase.Playing { .Some(s.game_no) } else { .None }
+    if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing { .Some(s.game_no) } else { .None }
 }
 
 pub fn elapsed_ns(s: State, now_ns: u64) -> u64 {
@@ -120,10 +192,29 @@ pub fn apply_update(mut s: State, stage: u64, tag_bytes: [u8]) {
     if stage <= UPDATE_FAILED { s.update_stage = stage }
 }
 
+/// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
+fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
+    if s.screen != SCREEN_GAME { return }
+    let target = elapsed_ns(s, now) / 1_000_000_000u64
+    if target == s.clock_secs { return }
+    s.clock_prev_secs = s.clock_secs
+    s.clock_secs = target
+    s.clock_anim_no += 1u64
+    if s.reduce_motion {
+        s.clock_prev_secs = target
+        s.clock_start_ns = 0u64
+    } else {
+        s.clock_start_ns = now
+        cmds.after(std.time.millis(CLOCK_FRAME_MS), Msg.ClockFrame(s.clock_anim_no))
+    }
+}
+
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Pick(idx) => {
-            if s.error || s.game.phase != .Playing { return move cmds }
+            if s.screen != SCREEN_GAME || s.mode != MODE_FULL || s.error || s.game.phase != .Playing {
+                return move cmds
+            }
             let before = s.game.board.len()
             let result = s.game.pick(idx)
             match result {
@@ -146,29 +237,81 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 .Selected | .Deselected | .Ignored => {}
             }
         }
+        .PickOption(idx) => {
+            if s.screen != SCREEN_GAME || s.mode != MODE_FIND_THIRD || s.error || s.game.phase != .Playing {
+                return move cmds
+            }
+            if idx >= s.options.len() { return move cmds }
+            if idx == s.answer_idx {
+                s.game.sets += 1u64
+                s.error = false
+                s.chosen_wrong = -1
+                s.hint_active = false
+                s.hint_no += 1u64
+                next_puzzle(mut s)
+                s.flash = FLASH_SET
+                s.flash_no += 1u64
+                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+            } else {
+                s.game.mistakes += 1u64
+                s.error = true
+                s.chosen_wrong = idx.to_i64()
+                s.error_no += 1u64
+                cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+            }
+        }
         .NewGame => {
             reset(mut s, s.seed)
             cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
         }
+        .AskNewGame => {
+            if s.screen == SCREEN_GAME { s.confirm_new = true }
+        }
+        .CancelNewGame => {
+            s.confirm_new = false
+        }
+        .StartMode(mode) => {
+            s.start_mode(mode, s.seed)
+            cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+        }
+        .GoHome => {
+            s.screen = SCREEN_HOME
+            s.confirm_new = false
+            s.clock_start_ns = 0u64
+            s.clock_anim_no += 1u64
+            s.game_no += 1u64
+        }
         .Hint => {
-            if s.error || s.game.phase != .Playing { return move cmds }
-            let found = s.game.hint()
-            if found is .Some(cards) {
-                s.hint_a = cards.0
-                s.hint_b = cards.1
-                s.hint_c = cards.2
+            if s.screen != SCREEN_GAME || s.error || s.game.phase != .Playing { return move cmds }
+            if s.mode == MODE_FIND_THIRD {
+                s.hint_a = s.answer_idx
                 s.hint_active = true
                 s.hint_no += 1u64
+                s.game.hints += 1u64
                 s.flash = FLASH_HINT
                 s.flash_no += 1u64
                 cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+            } else {
+                let found = s.game.hint()
+                if found is .Some(cards) {
+                    s.hint_a = cards.0
+                    s.hint_b = cards.1
+                    s.hint_c = cards.2
+                    s.hint_active = true
+                    s.hint_no += 1u64
+                    s.flash = FLASH_HINT
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                    cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                }
             }
         }
         .ClearError(no) => {
             if no == s.error_no {
                 s.error = false
-                s.game.clear_selection()
+                s.chosen_wrong = -1
+                if s.mode == MODE_FULL { s.game.clear_selection() }
             }
         }
         .ClearFlash(no) => {
@@ -178,8 +321,18 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if no == s.hint_no { s.hint_active = false }
         }
         .Tick(no) => {
-            if no == s.game_no && s.game.phase == setgame.Phase.Playing {
+            if no == s.game_no && s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing {
                 cmds.after(std.time.millis(TICK_MS), Msg.Tick(no))
+            }
+        }
+        .ClockFrame(no) => {
+            if no == s.clock_anim_no && s.clock_start_ns != 0u64 {
+                let now = now_ns()
+                if now < std.u64.saturating_add(s.clock_start_ns, CLOCK_ANIM_NS) {
+                    cmds.after(std.time.millis(CLOCK_FRAME_MS), Msg.ClockFrame(no))
+                } else {
+                    s.clock_start_ns = 0u64
+                }
             }
         }
         .DismissUpdate => {
@@ -191,12 +344,19 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
     }
+    sync_clock(mut s, mut cmds, now_ns())
     move cmds
 }
 
 /// Play the game into a named demo state through the same update and pick code
-/// (`fresh`, `picked`, `invalid`, `hint` or `over`), for screenshots and tests.
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home` or `third`).
 pub fn demo_state(seed: u64, name: str) -> State {
+    if name == "home" { return State.new_home(seed) }
+    if name == "third" {
+        let s = State.new(seed)
+        s.start_mode(MODE_FIND_THIRD, seed)
+        return s
+    }
     let s = State.new(seed)
     match name {
         "hint" => {
@@ -241,9 +401,14 @@ pub fn demo_state(seed: u64, name: str) -> State {
             s.game.mistakes = 3u64
             s.game.hints = 1u64
             s.elapsed_ns = 161_000_000_000u64
+            s.clock_secs = 161u64
+            s.clock_prev_secs = 161u64
         }
         "update" => {
             apply_update(mut s, UPDATE_READY, std.bytes.of_str("v9.9.9"))
+        }
+        "confirm" => {
+            s.confirm_new = true
         }
         _ => {}
     }
@@ -255,12 +420,12 @@ pub fn snapshot(s: State) -> str {
     std.json.encode(s)
 }
 
-/// Restore from a snapshot, falling back to a fresh game when it is unreadable.
+/// Restore from a snapshot, falling back to the home menu when it is unreadable.
 pub fn restore(bytes: [u8]) -> State {
     let fresh_seed = now_ns() ^ 0x5DEECE66Du64
     let text = std.text.from_utf8_slice(bytes) ?? ""
-    if text.len() == 0u64 { return State.new(fresh_seed) }
-    let restored: State = std.json.decode<State>(text) ?? State.new(fresh_seed)
+    if text.len() == 0u64 { return State.new_home(fresh_seed) }
+    let restored: State = std.json.decode<State>(text) ?? State.new_home(fresh_seed)
     // Runtime-only fields belong to the old host; the new host re-uploads and re-checks.
     restored.images.clear()
     restored.update_stage = UPDATE_NONE
@@ -268,5 +433,10 @@ pub fn restore(bytes: [u8]) -> State {
     restored.update_dismissed = false
     restored.update_install_requested = false
     restored.update_restart_requested = false
+    restored.confirm_new = false
+    restored.reduce_motion = false
+    restored.clock_prev_secs = restored.clock_secs
+    restored.clock_start_ns = 0u64
+    restored.clock_anim_no += 1u64
     restored
 }
