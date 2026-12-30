@@ -319,6 +319,32 @@ screenshots/             offscreen renders of the game states (see above)
   PackageInstaller work and reports stages back through event 201; the game remains
   entirely in Blood.
 
+### Java host shims (pilot exception) and upstream issues
+
+The game, UI, state, tests and persistence schema are Blood. Three small hand-written
+Java files remain as Android host glue for this Blood 0.0.26 pilot. They are allowed for
+now, but each is mapped to the upstream Blood issues that need to be resolved before the
+file can be deleted or replaced with Blood code:
+
+| Java shim | Why it exists | Upstream issues to resolve |
+|---|---|---|
+| `ImeBridge.java` | `NativeActivity` has no `InputConnection`; a hidden 1×1 `EditText` streams text and selection to the focused Blood field. | **#10579** (NativeActivity fields lack text editing/paste/selection/InputConnection); related **#8428** (surrounding-text IME) and **#10704** (hardware keyboard layouts). The clean replacement is Blood’s own `BloodView` + `ui.android.Editor` path, which needs **#12097** (end-to-end example), **#5894** (link the Android host from the package) and benefits from **#5893** (Android `Ffi` testing). |
+| `UpdateBridge.java`, `UpdateReceiver.java` | GitHub release check/download plus `PackageInstaller` session and a manifest `BroadcastReceiver` for the Android updater. | **#5895** (generated thin Android component classes with native entry points, so the receiver/updater glue is Blood-backed), **#12319** (first-party OS service bindings; `PackageInstaller` is not listed there yet), and **#5756** (precompiled bridge DEX + native APK signing to drop the JDK/`d8` build dependency). Blood’s `pkg/http` could cover the network/download part, but `PackageInstaller` still needs a platform bridge. |
+
+Notes:
+
+- Even after those issues, some Java **inside Blood’s Android host** will remain:
+  Android identifies Activities/Views/Receivers by Java class names and `InputConnection`
+  is a Java framework interface. Blood’s own `BloodView.java`, `BloodEditor.java` and
+  `BloodAccessibility.java` live in `pkg/ui/android/java`. The goal is generated or
+  precompiled bridge classes shipped by Blood, not hand-written app Java.
+- The cursor-height workaround is pure Blood (`core/view.blood` field padding); the real
+  field bug is **#8641** (`field: committed caret is a full-height 1.5pt slab`).
+- Non-Java host code: the profile store (`profile.json` via `blood_android_store_load/save`
+  in `native_activity.c`) could move into Blood using `std.sys.Fs` once Blood exposes an
+  Android app-private data/cache directory (noted on **#12319**); the vendored host copy is
+  tracked by **#5894**.
+
 ## Native Linux preview
 
 The Linux build exists so the UI can be run, screenshotted and iterated on without a

@@ -78,6 +78,30 @@ caret is text-height instead of the full 42 pt field height. `AndroidManifest.xm
   `core/state.blood`); no Java is involved, the C host just stores the bytes in the app's
   private data directory.
 
+## Java shim removal path (pilot exception)
+
+Hand-written Java is allowed for now, but every shim is paired with the upstream Blood
+issues that would let us drop or replace it:
+
+- `ImeBridge.java` → **anomalyco/blood#10579** (NativeActivity fields have no
+  `InputConnection`/text editing), plus **#8428** (surrounding-text IME) and **#10704**
+  (non-US hardware keyboards). Alternatively move the app to Blood’s `BloodView` +
+  `ui.android.Editor`: **#12097**, **#5894**, **#5893**. The caret-size workaround is pure
+  Blood padding; upstream bug **#8641**.
+- `UpdateBridge.java` / `UpdateReceiver.java` → **#5895** (generated thin Android component
+  classes backed by native exports), **#12319** (first-party OS services, including
+  `PackageInstaller` in-app updates), **#5756** (precompiled bridge DEX + native APK
+  signing so the build does not need a JDK). Blood’s `pkg/http` could replace the
+  GitHub/download half once wired in.
+- Profile store (`blood_android_store_load/save` in `native_activity.c`) is C host glue,
+  not Java; it could become `std.sys.Fs` in Blood once an Android app-private data/cache
+  directory helper exists (noted on **#12319**). Vendored host copying is **#5894**.
+
+Some Java in Blood’s own Android host (`BloodView.java`, `BloodEditor.java`,
+`BloodAccessibility.java`) is expected to remain because Android framework interfaces and
+manifest components are Java classes; upstream should generate/precompile that bridge
+(#5895/#5756) rather than every app hand-writing it.
+
 ## Java shims (`app/android/java/io/github/paperbennibot/set/`)
 
 - `UpdateBridge.java`: background check of

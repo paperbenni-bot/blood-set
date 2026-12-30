@@ -15,6 +15,18 @@ import android.widget.FrameLayout;
 
 import java.nio.charset.StandardCharsets;
 
+/*
+ * Pilot exception (hand-written Java host shim, allowed for now).
+ * Upstream work that would let us delete this file or replace it with Blood code:
+ *   - anomalyco/blood#10579: NativeActivity fields lack InputConnection/text editing
+ *     (paste, selection, IME composition); related: #8428 (surrounding-text IME),
+ *     #10704 (non-US hardware keyboards).
+ *   - Or migrate to Blood's BloodView + ui.android.Editor host: #12097 (end-to-end
+ *     example), #5894 (link ui.android host without copying C sources), #5893 (Android
+ *     Ffi test support).
+ * The Blood caret-height workaround lives in core/view.blood field padding; the actual
+ * Blood field bug is anomalyco/blood#8641.
+ */
 /**
  * NativeActivity has no InputConnection, so the system keyboard cannot type into it
  * directly. This bridge attaches a tiny hidden EditText to the activity's decor view,

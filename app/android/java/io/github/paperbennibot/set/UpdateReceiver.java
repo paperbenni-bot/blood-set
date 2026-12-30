@@ -5,6 +5,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
+/*
+ * Pilot exception (hand-written Java host shim, allowed for now).
+ * Remove/replace with Blood-generated code when anomalyco/blood#5895 (generated thin
+ * Android component classes backed by native exports) and #12319 (first-party OS
+ * service bindings, including PackageInstaller) are resolved; #5756 tracks building
+ * the APK without a JDK. Android requires a Java BroadcastReceiver class in the
+ * manifest, so upstream would need to generate/ship this glue rather than eliminate
+ * the class itself.
+ */
 /** Receives PackageInstaller session status for the auto-updater. */
 public class UpdateReceiver extends BroadcastReceiver {
     public static final String ACTION_STATUS = "io.github.paperbennibot.set.INSTALL_STATUS";

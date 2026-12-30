@@ -21,6 +21,18 @@ import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+/*
+ * Pilot exception (hand-written Java host shim, allowed for now).
+ * Upstream work that would let us delete this file or replace it with Blood code:
+ *   - anomalyco/blood#5895: no generated Android component classes / native-backed
+ *     receiver+service Java (our UpdateReceiver is the receiver half).
+ *   - anomalyco/blood#12319: first-party OS service bindings; in-app PackageInstaller
+ *     updates are not listed there yet.
+ *   - anomalyco/blood#5756: precompiled bridge DEX + native APK signing so packaging
+ *     does not need a JDK (javac/d8/apksigner).
+ * Blood's pkg/http + TLS could replace the GitHub HTTP/download part once the package
+ * is wired into the app; PackageInstaller still needs a platform bridge.
+ */
 /**
  * Small Android host shim for the updater. It checks the GitHub releases API in the
  * background, downloads the signed APK into the app cache and hands it to
