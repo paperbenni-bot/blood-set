@@ -117,10 +117,6 @@ pub fn count_choice_label(mode: u64, value: u64) -> str {
     if mode == MODE_FIND_THIRD { "$value puzzles" } else { "$value cards" }
 }
 
-pub fn count_section_label(mode: u64) -> str {
-    if mode == MODE_FIND_THIRD { "PUZZLES" } else { "CARDS" }
-}
-
 /// Label for a round-length format, e.g. "5 min", "20 puzzles" or "54 cards".
 pub fn format_label(mode: u64, kind: u64, value: u64) -> str {
     if kind == LIMIT_TIME { return time_choice_label(value) }

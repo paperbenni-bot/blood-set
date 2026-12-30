@@ -3,7 +3,6 @@
 namespace setui
 
 pub const LEADERBOARD_MAX: u64 = 10u64
-pub const SCORE_NAME_BYTES: u64 = 12u64
 
 @derive(Eq, std.Json)
 pub struct ScoreEntry {
@@ -61,8 +60,7 @@ fn ScoreBoard.insert_entry(mut b: ScoreBoard, entry: ScoreEntry) -> u64 {
         i -= 1u64
     }
     while b.entries.len() > LEADERBOARD_MAX {
-        let dropped = b.entries.pop() ?? ScoreEntry {}
-        let _ = dropped
+        let _ = b.entries.pop() ?? ScoreEntry {}
     }
     rank
 }
@@ -74,7 +72,7 @@ pub fn Leaderboard.board(lb: Leaderboard, kind: u64, value: u64) -> ScoreBoard {
             return lb.boards[i].clone()
         }
     }
-    ScoreBoard { kind, value, entries: Vec.filled<ScoreEntry>(0u64, ScoreEntry {}) }
+    ScoreBoard { kind, value, entries: [] }
 }
 
 /// Zero-based position `entry` would occupy on the board for `(kind, value)`.
@@ -99,7 +97,7 @@ pub fn Leaderboard.add(mut lb: Leaderboard, kind: u64, value: u64, entry: ScoreE
         }
     }
     if found < 0i64 {
-        lb.boards.push(ScoreBoard { kind, value, entries: Vec.filled<ScoreEntry>(0u64, ScoreEntry {}) })
+        lb.boards.push(ScoreBoard { kind, value, entries: [] })
     }
     let at = if found < 0i64 { lb.boards.len() - 1u64 } else { found.to_u64() }
     let _ = lb.boards[at].insert_entry(entry)

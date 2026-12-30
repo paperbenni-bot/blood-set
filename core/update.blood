@@ -1,0 +1,552 @@
+/// Game state transitions: timers, picks, hints, confirmations and navigation.
+namespace setui
+
+/// Reset counters, timers and the timer animation for a fresh round of the current mode.
+pub fn reset(mut s: State, seed: u64) {
+    s.seed = next_seed(seed)
+    s.started_ns = now_ns()
+    s.elapsed_ns = 0u64
+    s.end_reason = END_NONE
+    s.error = false
+    s.hint_active = false
+    s.flash = FLASH_NONE
+    s.confirm = CONFIRM_NONE
+    s.hint_stage = 0u64
+    s.eliminated_mask = 0u64
+    s.chosen_wrong = -1
+    s.attribution_pending = false
+    s.attribution_wait = false
+    s.attribution_mistake = false
+    s.pending_flash = FLASH_SET
+    s.last_finder = -1
+    s.score_qualifies = false
+    s.score_saved = false
+    s.score_rank = 0u64
+    s.penalty_ns = 0u64
+    s.penalty_kind = PENALTY_NONE
+    s.penalty_value = 0u64
+    s.penalty_start_ns = 0u64
+    s.penalty_no += 1u64
+    let active_kind = limit_kind(s)
+    let active_value = limit_value(s)
+    s.score_kind = active_kind
+    s.score_value = active_value
+    if s.mode == MODE_MULTI {
+        for i in 0..s.players.len() { s.players[i].sets = 0i64 }
+    }
+    s.error_no += 1u64
+    s.flash_no += 1u64
+    s.hint_no += 1u64
+    s.game_no += 1u64
+    let start_clock = if active_kind == LIMIT_TIME { active_value } else { 0u64 }
+    s.clock_secs = start_clock
+    s.clock_prev_secs = start_clock
+    s.clock_start_ns = 0u64
+    s.clock_anim_no += 1u64
+    if s.mode == MODE_FIND_THIRD {
+        s.game.restart(s.seed)
+        next_puzzle(mut s)
+    } else {
+        let cards = if limit_kind(s) == LIMIT_CARDS { limit_value(s) } else { setgame.DECK_SIZE }
+        s.game.restart_cards(s.seed, cards)
+        s.options.clear()
+        s.pair_a = setgame.Card.from_code(0u8)
+        s.pair_b = setgame.Card.from_code(0u8)
+        s.third = setgame.Card.from_code(0u8)
+        s.answer_idx = 0u64
+    }
+}
+
+/// Best-effort completion of a Find-the-third round: check the top 10 and prepare
+/// the name prompt. `elapsed_ns` must already be final.
+pub fn finish_find_third(mut s: State, reason: u64) {
+    if s.game.phase == setgame.Phase.Finished { return }
+    s.game.phase = .Finished
+    s.end_reason = reason
+    s.error = false
+    s.chosen_wrong = -1
+    s.hint_active = false
+    let trimmed = std.text.trim(s.score_name)
+    if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
+    s.score_kind = limit_kind(s)
+    s.score_value = limit_value(s)
+    let entry = ScoreEntry {
+        name: "${s.score_name}",
+        score: s.game.sets,
+        misses: s.game.mistakes,
+        time_ns: s.elapsed_ns,
+    }
+    s.score_rank = s.leaderboard.rank_for(s.score_kind, s.score_value, entry)
+    s.score_qualifies = s.leaderboard.qualifies(s.score_kind, s.score_value, entry)
+    s.score_saved = false
+}
+
+/// End a timed round once the clock reaches the chosen limit. Returns true when this
+/// call finished the round.
+pub fn check_time_limit(mut s: State, now: u64) -> bool {
+    if s.screen != SCREEN_GAME || s.game.phase != setgame.Phase.Playing { return false }
+    let limit = limit_time_ns(s)
+    if limit == 0u64 { return false }
+    if elapsed_ns(s, now) < limit { return false }
+    s.elapsed_ns = limit
+    s.game.clear_selection()
+    s.error = false
+    s.chosen_wrong = -1
+    s.hint_active = false
+    if s.mode == MODE_FIND_THIRD {
+        finish_find_third(mut s, END_TIME)
+    } else {
+        s.game.phase = .Finished
+        s.end_reason = END_TIME
+    }
+    true
+}
+
+/// Apply the solo-mode mistake penalty: timed rounds lose 5 seconds, count-limited rounds
+/// lose one point (or show MISS when the score is already zero). The caller only invokes
+/// this for non-multiplayer modes.
+fn apply_solo_penalty(mut s: State, now: u64) {
+    s.penalty_start_ns = now
+    s.penalty_no += 1u64
+    if limit_kind(s) == LIMIT_TIME {
+        let limit = limit_time_ns(s)
+        let elapsed = live_elapsed_ns(s, now)
+        let left = if limit > elapsed { limit - elapsed } else { 0u64 }
+        let cut = std.num.min<u64>(TIME_PENALTY_SECS * 1_000_000_000u64, left)
+        s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+        s.penalty_kind = PENALTY_TIME
+        s.penalty_value = TIME_PENALTY_SECS
+        let _ = check_time_limit(mut s, now)
+    } else if s.game.sets > 0u64 {
+        s.game.sets -= 1u64
+        s.penalty_kind = PENALTY_POINTS
+        s.penalty_value = 1u64
+    } else {
+        s.penalty_kind = PENALTY_MISS
+        s.penalty_value = 0u64
+    }
+}
+
+fn leave_home(mut s: State) {
+    s.nav_stack.clear()
+    s.screen = SCREEN_HOME
+    s.confirm = CONFIRM_NONE
+    s.penalty_start_ns = 0u64
+    s.penalty_kind = PENALTY_NONE
+    s.penalty_value = 0u64
+    s.penalty_no += 1u64
+    s.clock_start_ns = 0u64
+    s.clock_anim_no += 1u64
+    s.game_no += 1u64
+    s.error_no += 1u64
+    s.flash_no += 1u64
+    s.hint_no += 1u64
+    s.error = false
+    s.hint_active = false
+    s.flash = FLASH_NONE
+    s.chosen_wrong = -1
+    s.attribution_pending = false
+    s.attribution_wait = false
+    s.attribution_mistake = false
+    s.score_qualifies = false
+    s.score_saved = false
+    s.score_rank = 0u64
+}
+
+/// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
+fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
+    if s.screen != SCREEN_GAME { return }
+    let target = clock_display_secs(s, now)
+    if target == s.clock_secs { return }
+    s.clock_prev_secs = s.clock_secs
+    s.clock_secs = target
+    s.clock_anim_no += 1u64
+    if s.reduce_motion {
+        s.clock_prev_secs = target
+        s.clock_start_ns = 0u64
+    } else {
+        s.clock_start_ns = now
+        cmds.after(std.time.millis(CLOCK_FRAME_MS), Msg.ClockFrame(s.clock_anim_no))
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = check_time_limit(mut s, now_ns())
+    match move msg {
+        .Pick(idx) => {
+            if s.screen != SCREEN_GAME || s.mode == MODE_FIND_THIRD || s.error || s.attribution_pending
+                || s.game.phase != .Playing {
+                return move cmds
+            }
+            let before = s.game.board.len()
+            let result = s.game.pick(idx)
+            match result {
+                .FoundSet => {
+                    s.error = false
+                    s.hint_active = false
+                    s.hint_stage = 0u64
+                    s.hint_no += 1u64
+                    if s.game.phase == setgame.Phase.Finished {
+                        s.elapsed_ns = live_elapsed_ns(s, now_ns())
+                        if s.end_reason == END_NONE { s.end_reason = END_DECK }
+                    }
+                    let dealt = s.game.board.len() > before
+                    if s.mode == MODE_MULTI {
+                        s.flash = FLASH_NONE
+                        s.flash_no += 1u64
+                        s.pending_flash = if dealt { FLASH_DEAL } else { FLASH_SET }
+                        s.attribution_pending = true
+                    } else {
+                        s.flash = if dealt { FLASH_DEAL } else { FLASH_SET }
+                        s.flash_no += 1u64
+                        cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                    }
+                }
+                .Invalid => {
+                    s.error = true
+                    s.error_no += 1u64
+                    if s.mode == MODE_MULTI {
+                        s.flash = FLASH_NONE
+                        s.flash_no += 1u64
+                        s.last_finder = -1i64
+                        s.attribution_pending = false
+                        s.attribution_mistake = false
+                        s.attribution_wait = true
+                        cmds.after(std.time.millis(MISTAKE_ANIM_MS), Msg.ShowMistakeAttribution(s.error_no))
+                    } else {
+                        let now = now_ns()
+                        apply_solo_penalty(mut s, now)
+                        cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
+                        cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+                    }
+                }
+                .Selected | .Deselected | .Ignored => {}
+            }
+        }
+        .PickOption(idx) => {
+            if s.screen != SCREEN_GAME || s.mode != MODE_FIND_THIRD || s.error || s.game.phase != .Playing {
+                return move cmds
+            }
+            if idx >= s.options.len() || option_eliminated(s, idx) { return move cmds }
+            if idx == s.answer_idx {
+                s.game.sets += 1u64
+                s.error = false
+                s.chosen_wrong = -1
+                s.hint_active = false
+                s.hint_no += 1u64
+                let done = limit_kind(s) == LIMIT_CARDS && s.game.sets >= limit_value(s)
+                if done {
+                    s.elapsed_ns = live_elapsed_ns(s, now_ns())
+                    finish_find_third(mut s, END_PUZZLES)
+                    s.flash = FLASH_NONE
+                } else {
+                    next_puzzle(mut s)
+                    s.flash = FLASH_SET
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
+            } else {
+                s.game.mistakes += 1u64
+                s.error = true
+                s.chosen_wrong = idx.to_i64()
+                s.error_no += 1u64
+                let now = now_ns()
+                apply_solo_penalty(mut s, now)
+                cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
+                cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
+            }
+        }
+        .NewGame => {
+            reset(mut s, s.seed)
+            cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+        }
+        .AskNewGame => {
+            if s.screen == SCREEN_GAME && !s.attribution_pending && !s.attribution_wait {
+                s.confirm = CONFIRM_NEW
+            }
+        }
+        .AskLeaveGame => {
+            if s.screen != SCREEN_GAME || s.attribution_pending || s.attribution_wait { return move cmds }
+            if s.game.phase == setgame.Phase.Finished {
+                leave_home(mut s)
+            } else {
+                s.confirm = CONFIRM_LEAVE
+            }
+        }
+        .CancelConfirm => {
+            s.confirm = CONFIRM_NONE
+        }
+        .ConfirmLeave => {
+            if s.screen == SCREEN_GAME { leave_home(mut s) }
+        }
+        .OpenMode(mode) => {
+            if s.screen == SCREEN_HOME {
+                if mode == MODE_MULTI {
+                    s.open_setup()
+                } else {
+                    s.open_options(mode)
+                }
+            }
+        }
+        .StartMode(mode) => {
+            if mode == MODE_MULTI {
+                s.open_setup()
+            } else if s.screen == SCREEN_OPTIONS || s.screen == SCREEN_HOME {
+                s.start_mode(mode, s.seed)
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            }
+        }
+        .SetLimit { kind, value } => {
+            if (s.screen == SCREEN_OPTIONS || s.screen == SCREEN_SETUP) && valid_limit(s.mode, kind, value) {
+                if s.mode == MODE_FIND_THIRD {
+                    s.third_limit_kind = kind
+                    s.third_limit_value = value
+                } else if s.mode == MODE_MULTI {
+                    s.multi_limit_kind = kind
+                    s.multi_limit_value = value
+                } else {
+                    s.full_limit_kind = kind
+                    s.full_limit_value = value
+                }
+                s.profile_dirty = true
+            }
+        }
+        .StartMultiGame => {
+            if s.screen == SCREEN_SETUP {
+                start_multi(mut s, s.seed)
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            }
+        }
+        .Back => {
+            let target = SCREEN_HOME
+            if s.nav_stack.len() > 0u64 {
+                target = s.nav_stack.pop() ?? SCREEN_HOME
+            }
+            s.screen = target
+            s.confirm = CONFIRM_NONE
+        }
+        .OpenWebsite => {
+            if s.screen == SCREEN_HOME {
+                s.open_url_requested = true
+            }
+        }
+        .OpenLeaderboard => {
+            if s.screen == SCREEN_OPTIONS && s.mode == MODE_FIND_THIRD {
+                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
+            } else if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished {
+                s.open_leaderboard(s.score_kind, s.score_value)
+            } else if s.screen == SCREEN_HOME || s.screen == SCREEN_LEADERBOARD {
+                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
+            }
+        }
+        .SelectLeaderboard { kind, value } => {
+            if s.screen == SCREEN_LEADERBOARD && valid_limit(MODE_FIND_THIRD, kind, value) {
+                s.leaderboard_kind = kind
+                s.leaderboard_value = value
+            }
+        }
+        .SetScoreName { value } => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished && !s.score_saved
+                && value.len() <= MAX_PLAYER_NAME_BYTES {
+                s.score_name = value.clone()
+            }
+        }
+        .SaveScore => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished && s.score_qualifies && !s.score_saved {
+                let trimmed = std.text.trim(s.score_name)
+                let name = if trimmed.len() == 0u64 { "Player" } else { trimmed }
+                let entry = ScoreEntry {
+                    name: "${name}",
+                    score: s.game.sets,
+                    misses: s.game.mistakes,
+                    time_ns: s.elapsed_ns,
+                }
+                if s.leaderboard.qualifies(s.score_kind, s.score_value, entry) {
+                    let rank = s.leaderboard.add(s.score_kind, s.score_value, entry)
+                    s.score_rank = rank
+                    s.score_saved = true
+                    s.score_name = "${name}"
+                    s.profile_dirty = true
+                }
+            }
+        }
+        .SetPlayerName { id, value } => {
+            if s.screen == SCREEN_SETUP && value.len() <= MAX_PLAYER_NAME_BYTES {
+                for i in 0..s.players.len() {
+                    if s.players[i].id == id { s.players[i].name = value.clone() }
+                }
+            }
+        }
+        .AddPlayer => {
+            if s.screen == SCREEN_SETUP && s.players.len() < MAX_PLAYERS {
+                let id = s.next_player_id
+                s.next_player_id += 1u64
+                s.players.push(Player { id, name: "Player $id", sets: 0i64 })
+            }
+        }
+        .RemovePlayer(id) => {
+            if s.screen == SCREEN_SETUP && s.players.len() > 2u64 {
+                let at: u64 = for i in 0..s.players.len() {
+                    if s.players[i].id == id { break i }
+                } else { s.players.len() }
+                if at < s.players.len() {
+                    let _ = s.players.remove(at) catch { std.NotFound { .. } => Player {} }
+                }
+            }
+        }
+        .AwardSet(index) => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_MULTI && s.attribution_pending
+                && index < s.players.len() {
+                if s.attribution_mistake {
+                    s.players[index].sets -= 1i64
+                    s.last_finder = index.to_i64()
+                    s.attribution_pending = false
+                    s.attribution_mistake = false
+                    s.error = false
+                    s.game.clear_selection()
+                    s.flash = FLASH_MISS
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                } else {
+                    s.players[index].sets += 1i64
+                    s.last_finder = index.to_i64()
+                    s.attribution_pending = false
+                    s.attribution_mistake = false
+                    s.flash = s.pending_flash
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
+            }
+        }
+        .Hint => {
+            if s.screen != SCREEN_GAME || s.error || s.attribution_pending || s.game.phase != .Playing {
+                return move cmds
+            }
+            if s.mode == MODE_FIND_THIRD {
+                // Rule out one wrong option per hint instead of revealing the answer.
+                let target: i64 = -1
+                for i in 0..s.options.len() {
+                    if target < 0 && i != s.answer_idx && !option_eliminated(s, i) {
+                        target = i.to_i64()
+                    }
+                }
+                if target >= 0 {
+                    let t = target.to_u64()
+                    s.eliminated_mask = s.eliminated_mask | (1u64 << t)
+                    s.game.hints += 1u64
+                    s.hint_active = false
+                    s.flash = FLASH_HINT
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
+            } else {
+                if s.hint_stage == 0u64 {
+                    let found = s.game.hint()
+                    if found is .Some(cards) {
+                        s.hint_a = cards.0
+                        s.hint_b = cards.1
+                        s.hint_c = cards.2
+                        s.hint_stage = 1u64
+                        s.hint_active = true
+                        s.hint_no += 1u64
+                        s.flash = FLASH_HINT
+                        s.flash_no += 1u64
+                        cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                        cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                    }
+                } else {
+                    if s.hint_stage < 3u64 {
+                        s.hint_stage += 1u64
+                        s.game.hints += 1u64
+                    }
+                    s.hint_active = true
+                    s.hint_no += 1u64
+                    s.flash = FLASH_HINT
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                    cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                }
+            }
+        }
+        .ShowMistakeAttribution(no) => {
+            if no == s.error_no && s.screen == SCREEN_GAME && s.mode == MODE_MULTI
+                && s.attribution_wait && s.error {
+                s.attribution_wait = false
+                s.attribution_pending = true
+                s.attribution_mistake = true
+            }
+        }
+        .ClearError(no) => {
+            if no == s.error_no {
+                s.error = false
+                s.chosen_wrong = -1
+                if s.mode != MODE_FIND_THIRD { s.game.clear_selection() }
+            }
+        }
+        .ClearFlash(no) => {
+            if no == s.flash_no { s.flash = FLASH_NONE }
+        }
+        .ClearHint(no) => {
+            if no == s.hint_no { s.hint_active = false }
+        }
+        .Tick(no) => {
+            let game_active = s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing
+            let update_active = s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING
+            let menu_poll = s.poll_updates && s.screen != SCREEN_GAME
+            if no == s.game_no && (game_active || update_active || menu_poll) {
+                cmds.after(std.time.millis(TICK_MS), Msg.Tick(no))
+            }
+        }
+        .ClockFrame(no) => {
+            if no == s.clock_anim_no && s.clock_start_ns != 0u64 {
+                let now = now_ns()
+                if now < std.u64.saturating_add(s.clock_start_ns, CLOCK_ANIM_NS) {
+                    cmds.after(std.time.millis(CLOCK_FRAME_MS), Msg.ClockFrame(no))
+                } else {
+                    s.clock_start_ns = 0u64
+                }
+            }
+        }
+        .PenaltyFrame(no) => {
+            if no == s.penalty_no && s.penalty_start_ns != 0u64 {
+                let now = now_ns()
+                if now < std.u64.saturating_add(s.penalty_start_ns, PENALTY_ANIM_NS) {
+                    cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(no))
+                } else {
+                    s.penalty_start_ns = 0u64
+                    s.penalty_kind = PENALTY_NONE
+                    s.penalty_value = 0u64
+                }
+            }
+        }
+        .CheckUpdate => {
+            if s.update_stage != UPDATE_CHECKING && s.update_stage != UPDATE_DOWNLOADING {
+                s.update_stage = UPDATE_CHECKING
+                s.update_tag = ""
+                s.update_dismissed = false
+                s.update_check_requested = true
+                s.update_poll_no += 1u64
+                cmds.after(std.time.millis(150), Msg.PollUpdate(s.update_poll_no))
+            }
+        }
+        .PollUpdate(no) => {
+            if no == s.update_poll_no
+                && (s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING) {
+                cmds.after(std.time.millis(150), Msg.PollUpdate(no))
+            }
+        }
+        .DismissUpdate => {
+            s.update_dismissed = true
+        }
+        .InstallUpdate => {
+            if s.update_stage == UPDATE_READY && !s.update_dismissed {
+                s.update_install_requested = true
+            }
+        }
+    }
+    sync_clock(mut s, mut cmds, now_ns())
+    move cmds
+}

@@ -1,0 +1,188 @@
+/// Named demo states used by `--demo` screenshots and manual previews.
+namespace setui
+
+/// Play the game into a named demo state through the same update and pick code
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home` or `third`).
+pub fn demo_state(seed: u64, name: str) -> State {
+    if name == "home" { return State.new_home(seed) }
+    if name == "options" {
+        let s = State.new_home(seed)
+        s.open_options(MODE_FULL)
+        return s
+    }
+    if name == "options_third" {
+        let s = State.new_home(seed)
+        s.open_options(MODE_FIND_THIRD)
+        return s
+    }
+    if name == "leaderboard" {
+        let s = State.new_home(seed)
+        let rows: [ScoreEntry; 8] = [
+            ScoreEntry { name: "Alice", score: 18u64, misses: 1u64, time_ns: 148_000_000_000u64 },
+            ScoreEntry { name: "Bob", score: 17u64, misses: 0u64, time_ns: 190_000_000_000u64 },
+            ScoreEntry { name: "Zoë", score: 16u64, misses: 2u64, time_ns: 162_000_000_000u64 },
+            ScoreEntry { name: "Mika", score: 15u64, misses: 1u64, time_ns: 175_000_000_000u64 },
+            ScoreEntry { name: "Sam", score: 14u64, misses: 3u64, time_ns: 199_000_000_000u64 },
+            ScoreEntry { name: "Rin", score: 13u64, misses: 0u64, time_ns: 201_000_000_000u64 },
+            ScoreEntry { name: "Ada", score: 12u64, misses: 1u64, time_ns: 189_000_000_000u64 },
+            ScoreEntry { name: "Liv", score: 11u64, misses: 2u64, time_ns: 145_000_000_000u64 },
+        ]
+        for i in 0..rows.len() {
+            let _ = s.leaderboard.add(LIMIT_CARDS, THIRD_PUZZLES_20, rows[i].clone())
+        }
+        let timed: [ScoreEntry; 3] = [
+            ScoreEntry { name: "Mika", score: 12u64, misses: 0u64, time_ns: 300_000_000_000u64 },
+            ScoreEntry { name: "Bob", score: 10u64, misses: 1u64, time_ns: 300_000_000_000u64 },
+            ScoreEntry { name: "Zoë", score: 9u64, misses: 2u64, time_ns: 300_000_000_000u64 },
+        ]
+        for i in 0..timed.len() {
+            let _ = s.leaderboard.add(LIMIT_TIME, LIMIT_TIME_5_MIN, timed[i].clone())
+        }
+        s.score_name = "Alice"
+        s.leaderboard_kind = LIMIT_CARDS
+        s.leaderboard_value = THIRD_PUZZLES_20
+        s.screen = SCREEN_LEADERBOARD
+        return s
+    }
+    if name == "third_over" {
+        let s = State.new(seed)
+        s.third_limit_kind = LIMIT_TIME
+        s.third_limit_value = LIMIT_TIME_2_MIN
+        s.start_mode(MODE_FIND_THIRD, seed)
+        s.game.sets = 7u64
+        s.game.mistakes = 2u64
+        s.game.hints = 1u64
+        s.elapsed_ns = 83_000_000_000u64
+        // Countdown display for a 2:00 round that ended at 1:23: 0:37 left.
+        s.clock_secs = 37u64
+        s.clock_prev_secs = 37u64
+        finish_find_third(mut s, END_TIME)
+        return s
+    }
+    if name == "penalty" {
+        let s = State.new(seed)
+        s.start_mode(MODE_FIND_THIRD, seed)
+        s.game.sets = 4u64
+        let wrong = if s.answer_idx == 0u64 { 1u64 } else { 0u64 }
+        let cmds = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .PickOption(wrong), move cmds)
+        // Start the popup part-way through its 900 ms life so screenshots catch the pop.
+        s.penalty_start_ns = std.u64.saturating_sub(std.perf.now_ns(), 150_000_000u64)
+        return s
+    }
+    if name == "third" || name == "third_hint" {
+        let s = State.new(seed)
+        s.start_mode(MODE_FIND_THIRD, seed)
+        if name == "third_hint" {
+            let cmds = ui.Cmds.new<Msg>()
+            let _ = on(mut s, .Hint, move cmds)
+        }
+        return s
+    }
+    if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" || name == "wrong" {
+        let s = State.new(seed)
+        s.open_setup()
+        s.players[0].name = "Alice"
+        s.players[1].name = "Bob"
+        if name != "setup" {
+            let cmds = ui.Cmds.new<Msg>()
+            let _ = on(mut s, .StartMultiGame, move cmds)
+            if name == "multi" {
+                s.players[0].sets = 2i64
+                s.players[1].sets = 1i64
+                s.game.sets = 3u64
+                s.last_finder = 0i64
+            } else if name == "who" {
+                let .Some((i, j, k)) = s.game.find_set() else { return s }
+                for idx in [i, j, k] {
+                    let click = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .Pick(idx), move click)
+                }
+            } else if name == "who_wrong" || name == "wrong" {
+                let n = s.game.board.len()
+                let (x, y, z) = (0u64, 1u64, 2u64)
+                let found = false
+                for i in 0..n {
+                    for j in i + 1..n {
+                        for k in j + 1..n {
+                            if !found && !setgame.forms_set(s.game.board[i], s.game.board[j], s.game.board[k]) {
+                                x = i; y = j; z = k; found = true
+                            }
+                        }
+                    }
+                }
+                for idx in [x, y, z] {
+                    let click = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .Pick(idx), move click)
+                }
+                if name == "who_wrong" {
+                    let advance = ui.Cmds.new<Msg>()
+                    let _ = on(mut s, .ShowMistakeAttribution(s.error_no), move advance)
+                }
+            }
+        }
+        return s
+    }
+    let s = State.new(seed)
+    match name {
+        "hint" => {
+            let cmds = ui.Cmds.new<Msg>()
+            let _ = on(mut s, .Hint, move cmds)
+        }
+        "picked" => {
+            let _ = s.game.pick(0u64)
+            let _ = s.game.pick(5u64)
+        }
+        "invalid" => {
+            let n = s.game.board.len()
+            let (x, y, z) = (0u64, 1u64, 2u64)
+            let found = false
+            for i in 0..n {
+                for j in i + 1..n {
+                    for k in j + 1..n {
+                        if !found && !setgame.forms_set(s.game.board[i], s.game.board[j], s.game.board[k]) {
+                            x = i
+                            y = j
+                            z = k
+                            found = true
+                        }
+                    }
+                }
+            }
+            let _ = s.game.pick(x)
+            let _ = s.game.pick(y)
+            let _ = s.game.pick(z)
+            s.error = found
+            s.error_no = 1u64
+        }
+        "over" => {
+            let guard: u64 = 0u64
+            while s.game.phase == setgame.Phase.Playing && guard < 60u64 {
+                guard += 1u64
+                let .Some((i, j, k)) = s.game.find_set() else { break }
+                let _ = s.game.pick(i)
+                let _ = s.game.pick(j)
+                let _ = s.game.pick(k)
+            }
+            s.game.mistakes = 3u64
+            s.game.hints = 1u64
+            s.elapsed_ns = 161_000_000_000u64
+            s.clock_secs = 161u64
+            s.clock_prev_secs = 161u64
+        }
+        "update" => {
+            apply_update(mut s, UPDATE_READY, std.bytes.of_str("v9.9.9"))
+        }
+        "confirm" => {
+            s.confirm = CONFIRM_NEW
+        }
+        "checking" => {
+            apply_update(mut s, UPDATE_CHECKING, [])
+        }
+        "uptodate" => {
+            apply_update(mut s, UPDATE_UP_TO_DATE, [])
+        }
+        _ => {}
+    }
+    s
+}

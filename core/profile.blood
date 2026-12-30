@@ -1,0 +1,60 @@
+/// Persisted local profile: leaderboards, last used score name and round-length choices.
+namespace setui
+
+/// Persisted local profile: leaderboard, last used score name and round-length choices.
+@derive(std.Json)
+pub struct Profile {
+    pub leaderboard: Leaderboard = Leaderboard {}
+    pub score_name: str = "Player"
+    pub full_limit_kind: u64 = LIMIT_CARDS
+    pub full_limit_value: u64 = FULL_CARDS_81
+    pub third_limit_kind: u64 = LIMIT_CARDS
+    pub third_limit_value: u64 = THIRD_PUZZLES_20
+    pub multi_limit_kind: u64 = LIMIT_CARDS
+    pub multi_limit_value: u64 = FULL_CARDS_81
+}
+
+/// Encode the local profile for host persistence.
+pub fn profile_json(s: State) -> str {
+    let p = Profile {
+        leaderboard: s.leaderboard.clone()
+        score_name: "${s.score_name}"
+        full_limit_kind: s.full_limit_kind
+        full_limit_value: s.full_limit_value
+        third_limit_kind: s.third_limit_kind
+        third_limit_value: s.third_limit_value
+        multi_limit_kind: s.multi_limit_kind
+        multi_limit_value: s.multi_limit_value
+    }
+    std.json.encode(p)
+}
+
+fn clean_limit(mode: u64, kind: u64, value: u64, fallback_kind: u64, fallback_value: u64) -> (u64, u64) {
+    if valid_limit(mode, kind, value) { (kind, value) } else { (fallback_kind, fallback_value) }
+}
+
+/// Merge a persisted profile (leaderboard + preferences) loaded by the host into `s`.
+pub fn apply_profile(mut s: State, bytes: [u8]) {
+    if bytes.len() == 0u64 { return }
+    let text = std.text.from_utf8_slice(bytes) ?? ""
+    if text.len() == 0u64 { return }
+    let p: Profile = std.json.decode<Profile>(text) ?? return
+    let boards = p.leaderboard
+    for i in 0..boards.boards.len() {
+        boards.boards[i].entries.truncate(LEADERBOARD_MAX)
+    }
+    s.leaderboard = boards
+    if p.score_name.len() > 0u64 && p.score_name.len() <= 64u64 {
+        s.score_name = "${p.score_name}"
+    }
+    let (fk, fv) = clean_limit(MODE_FULL, p.full_limit_kind, p.full_limit_value, LIMIT_CARDS, FULL_CARDS_81)
+    s.full_limit_kind = fk
+    s.full_limit_value = fv
+    let (tk, tv) = clean_limit(MODE_FIND_THIRD, p.third_limit_kind, p.third_limit_value, LIMIT_CARDS, THIRD_PUZZLES_20)
+    s.third_limit_kind = tk
+    s.third_limit_value = tv
+    let (mk, mv) = clean_limit(MODE_MULTI, p.multi_limit_kind, p.multi_limit_value, LIMIT_CARDS, FULL_CARDS_81)
+    s.multi_limit_kind = mk
+    s.multi_limit_value = mv
+    s.profile_dirty = false
+}

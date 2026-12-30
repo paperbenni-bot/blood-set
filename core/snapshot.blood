@@ -1,0 +1,43 @@
+/// Android instance-state snapshot/restore.
+namespace setui
+
+/// Serialize the state for Android instance-state restore.
+pub fn snapshot(s: State) -> str {
+    std.json.encode(s)
+}
+
+/// Restore from a snapshot, falling back to the home menu when it is unreadable.
+pub fn restore(bytes: [u8]) -> State {
+    let fresh_seed = now_ns() ^ 0x5DEECE66Du64
+    let text = std.text.from_utf8_slice(bytes) ?? ""
+    if text.len() == 0u64 { return State.new_home(fresh_seed) }
+    let restored: State = std.json.decode<State>(text) ?? State.new_home(fresh_seed)
+    // Runtime-only fields belong to the old host; the new host re-uploads and re-checks.
+    restored.images.clear()
+    restored.icons.clear()
+    restored.update_stage = UPDATE_NONE
+    restored.update_tag = ""
+    restored.update_dismissed = false
+    restored.update_install_requested = false
+    restored.update_restart_requested = false
+    restored.update_check_requested = false
+    restored.update_poll_no += 1u64
+    restored.poll_updates = false
+    restored.profile_dirty = false
+    restored.open_url_requested = false
+    restored.confirm = CONFIRM_NONE
+    restored.penalty_start_ns = 0u64
+    restored.penalty_kind = PENALTY_NONE
+    restored.penalty_value = 0u64
+    restored.penalty_no += 1u64
+    if restored.attribution_wait {
+        restored.attribution_wait = false
+        restored.attribution_pending = true
+        restored.attribution_mistake = true
+    }
+    restored.reduce_motion = false
+    restored.clock_prev_secs = restored.clock_secs
+    restored.clock_start_ns = 0u64
+    restored.clock_anim_no += 1u64
+    restored
+}

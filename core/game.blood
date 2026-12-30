@@ -104,8 +104,7 @@ pub fn Game.fresh_cards(seed: u64, cards: u64) -> Game {
         board.push(card)
     }
     while board.len() + deck.len() > total {
-        let dropped = deck.pop() ?? Card.from_code(0u8)
-        let _ = dropped
+        let _ = deck.pop() ?? Card.from_code(0u8)
     }
     let g = Game { board, deck }
     g.deal_until_set()

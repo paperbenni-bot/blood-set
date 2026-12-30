@@ -86,8 +86,10 @@ pub fn symbol_svg(shape: u8, shading: u8) -> str {
                 body.push(line_svg(std.f32.round((mid - half) * 100.0) / 100.0, std.f32.round(y * 100.0) / 100.0, std.f32.round((mid + half) * 100.0) / 100.0, thick))
             }
         }
-    } else {
+    } else if shading == SHADE_OPEN {
         body = "<path d='${shape_d(shape)}' fill='none' stroke='#fff' stroke-width='7' stroke-linejoin='round' stroke-linecap='round'/>"
+    } else {
+        body = ""
     }
     "<svg xmlns='http://www.w3.org/2000/svg' width='${VB_W.to_u64()}' height='${VB_H.to_u64()}' viewBox='0 0 ${VB_W.to_u64()} ${VB_H.to_u64()}'>$body</svg>"
 }

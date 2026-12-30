@@ -1,0 +1,51 @@
+/// Shared helpers for the headless UI test files.
+namespace setui_tests
+
+pub fn center_of(w: ui.Scene<setui.Msg>, id: ui.Id) -> Option<(f32, f32)> {
+    let .Some(row) = w.slab.shown.find(id) else { return .None }
+    let r = w.slab.shown.presented[row]
+    if r.w <= 0.0 || r.h <= 0.0 { return .None }
+    .Some((r.x + r.w * 0.5, r.y + r.h * 0.5))
+}
+pub fn card_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
+    let grid = ui.key("root").child("main").child("grid")
+    for r in 0..8u64 {
+        let id = grid.index(r).child("c$idx")
+        if center_of(w, id) is .Some(pt) { return .Some(pt) }
+    }
+    .None
+}
+pub fn option_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
+    let options = ui.key("root").child("main").child("third").child("options")
+    for r in 0..4u64 {
+        let id = options.index(r).child("opt$idx")
+        if center_of(w, id) is .Some(pt) { return .Some(pt) }
+    }
+    .None
+}
+pub fn tap(mut w: ui.Scene<setui.Msg>, mut st: setui.State, x: f32, y: f32) {
+    w.input_with(mut st, ui.Input.Down { x, y }, setui.draw, setui.on)
+    w.input_with(mut st, ui.Input.Up { x, y }, setui.draw, setui.on)
+}
+
+/// First non-set triple on the board, for mistake-penalty tests.
+pub fn first_wrong_triple(st: setui.State) -> (u64, u64, u64) {
+    let n = st.game.board.len()
+    let (x, y, z) = (0u64, 1u64, 2u64)
+    let found = false
+    for a in 0..n {
+        for b in a + 1..n {
+            for c in b + 1..n {
+                if !found && !setgame.forms_set(st.game.board[a], st.game.board[b], st.game.board[c]) {
+                    x = a; y = b; z = c; found = true
+                }
+            }
+        }
+    }
+    (x, y, z)
+}
+
+/// A wrong option index for the current Find-the-third puzzle.
+pub fn wrong_option(st: setui.State) -> u64 {
+    if st.answer_idx == 0u64 { 1u64 } else { 0u64 }
+}
