@@ -1,0 +1,19 @@
+/// Native Linux desktop build of the same game: a thin `pkg/ui` window around
+/// `setui.draw` / `setui.on`. Not needed for the Android APK; handy for local runs
+/// and offscreen PNG renders (`--headless-render out.png --frames N`).
+Package {
+    name: "set_linux"
+    version: "0.1.1"
+    entry: "set_linux.main"
+    caps: [.Env]
+    deps: [
+        Dep { name: "set_core", source: .Path { path: "../core" } },
+        Dep {
+            name: "ui"
+            source: .Blood
+            allow_ffi: true
+            allow_callbacks: ["blood_ui_live_relayout_cb"]
+        },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+}

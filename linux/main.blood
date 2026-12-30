@@ -1,0 +1,77 @@
+/// Native Linux entry point: the same `setui` game in a pkg/ui desktop window.
+///
+///   set-linux                                         interactive window (X11 or Wayland)
+///   set-linux --headless-render out.png --frames 2    offscreen render through wgpu/Vulkan
+///   set-linux --demo hint --headless-render hint.png --frames 2
+///
+/// `--demo` plays the game into a named state through the same `setui` update and pick
+/// code (`fresh`, `picked`, `invalid`, `hint` or `over`) so screenshots can be rendered
+/// without a device.
+namespace set_linux
+
+priv fn demo_state(seed: u64, name: str) -> setui.State {
+    let s = setui.State.new(seed)
+    match name {
+        "hint" => {
+            let cmds = ui.Cmds.new<setui.Msg>()
+            let _ = setui.on(mut s, .Hint, move cmds)
+        }
+        "picked" => {
+            let _ = s.game.pick(0u64)
+            let _ = s.game.pick(5u64)
+        }
+        "invalid" => {
+            // Pick the first three board cards that do not form a set.
+            let n = s.game.board.len()
+            let (x, y, z) = (0u64, 1u64, 2u64)
+            let found = false
+            for i in 0..n {
+                for j in i + 1..n {
+                    for k in j + 1..n {
+                        if !found && !setgame.forms_set(s.game.board[i], s.game.board[j], s.game.board[k]) {
+                            x = i
+                            y = j
+                            z = k
+                            found = true
+                        }
+                    }
+                }
+            }
+            let _ = s.game.pick(x)
+            let _ = s.game.pick(y)
+            let _ = s.game.pick(z)
+            s.error = found
+            s.error_no = 1u64
+        }
+        "over" => {
+            // Greedy play-out to a real finished game, then a plausible practice record.
+            let guard: u64 = 0u64
+            while s.game.phase == setgame.Phase.Playing && guard < 60u64 {
+                let .Some((i, j, k)) = s.game.find_set() else { break }
+                let _ = s.game.pick(i)
+                let _ = s.game.pick(j)
+                let _ = s.game.pick(k)
+            }
+            s.game.mistakes = 3u64
+            s.game.hints = 1u64
+            s.elapsed_ns = 161_000_000_000u64
+        }
+        _ => {}
+    }
+    s
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let args = std.os.args()
+    let demo = "fresh"
+    let i: u64 = 0u64
+    while i + 1u64 < args.len() {
+        if args[i] == "--demo" { demo = args[i + 1u64] }
+        i += 1u64
+    }
+    let seed: u64 = if demo == "fresh" { std.perf.now_ns() } else { 0x5E7u64 }
+    let state = demo_state(seed, demo)
+    provide { ui.WindowHost } {
+        ui.run("Set Practice", 411.0, 860.0, move state, setui.draw, setui.on)
+    }
+}

@@ -48,6 +48,10 @@
 #define BLOOD_ANDROID_WHEEL_NOTCH_DP        24.0f
 #define BLOOD_ANDROID_MIN_SCALE             0.5f
 #define BLOOD_ANDROID_MAX_SCALE             8.0f
+// App-defined wire event (not in AndroidApp.h): safe-area insets in 1/16 dp.
+// `a` is the top inset (status bar / display cutout), `b` the bottom inset
+// (navigation bar / gesture area). `setapp.blood_android_event` handles kind 200.
+#define BLOOD_ANDROID_EV_INSETS             200u
 
 #ifndef AMOTION_EVENT_FLAG_CANCELED
 #define AMOTION_EVENT_FLAG_CANCELED 0x20
@@ -694,6 +698,71 @@ static JNIEnv *blood_android_jni_env(ANativeActivity *activity, bool *attached) 
     return env;
 }
 
+// Reads one non-negative pixel inset from an Android insets/cutout object and keeps the
+// larger value. Missing methods (older APIs) are ignored.
+static void blood_android_jni_read_inset(
+    JNIEnv *env, jobject object, const char *name, const char *signature, jint *out) {
+    jmethodID method = blood_android_jni_method(env, object, name, signature);
+    if (method == NULL) return;
+    jint value = (*env)->CallIntMethod(env, object, method);
+    if (blood_android_jni_clear_exception(env)) return;
+    if (value > *out) *out = value;
+}
+
+// Reads the current safe-area insets in physical pixels: the larger of the system bar
+// inset and the display cutout (notch / punch hole) inset on the top and bottom edges.
+// API 28+ (minSdk 28). Returns false when JNI or the window is not ready yet.
+static bool blood_android_read_insets_px(ANativeActivity *activity, jint *top_px, jint *bottom_px) {
+    *top_px = 0;
+    *bottom_px = 0;
+    if (activity == NULL || activity->clazz == NULL) return false;
+    bool attached = false;
+    JNIEnv *env = blood_android_jni_env(activity, &attached);
+    if (env == NULL) return false;
+    jobject window = NULL;
+    jobject decor = NULL;
+    jobject insets = NULL;
+    jobject cutout = NULL;
+    bool ok = false;
+    jmethodID method = blood_android_jni_method(
+        env, activity->clazz, "getWindow", "()Landroid/view/Window;");
+    if (method == NULL) goto done;
+    window = (*env)->CallObjectMethod(env, activity->clazz, method);
+    if (blood_android_jni_clear_exception(env) || window == NULL) goto done;
+    method = blood_android_jni_method(env, window, "getDecorView", "()Landroid/view/View;");
+    if (method == NULL) goto done;
+    decor = (*env)->CallObjectMethod(env, window, method);
+    if (blood_android_jni_clear_exception(env) || decor == NULL) goto done;
+    method = blood_android_jni_method(
+        env, decor, "getRootWindowInsets", "()Landroid/view/WindowInsets;");
+    if (method == NULL) goto done;
+    insets = (*env)->CallObjectMethod(env, decor, method);
+    if (blood_android_jni_clear_exception(env) || insets == NULL) goto done;
+    blood_android_jni_read_inset(env, insets, "getSystemWindowInsetTop", "()I", top_px);
+    blood_android_jni_read_inset(env, insets, "getSystemWindowInsetBottom", "()I", bottom_px);
+    method = blood_android_jni_method(
+        env, insets, "getDisplayCutout", "()Landroid/view/DisplayCutout;");
+    if (method != NULL) {
+        cutout = (*env)->CallObjectMethod(env, insets, method);
+        if (!blood_android_jni_clear_exception(env) && cutout != NULL) {
+            blood_android_jni_read_inset(env, cutout, "getSafeInsetTop", "()I", top_px);
+            blood_android_jni_read_inset(env, cutout, "getSafeInsetBottom", "()I", bottom_px);
+        }
+    }
+    ok = true;
+
+done:
+    blood_android_jni_delete_local(env, cutout);
+    blood_android_jni_delete_local(env, insets);
+    blood_android_jni_delete_local(env, decor);
+    blood_android_jni_delete_local(env, window);
+    if (attached) {
+        JavaVM *vm = activity->vm;
+        if (vm != NULL) (void)(*vm)->DetachCurrentThread(vm);
+    }
+    return ok;
+}
+
 // NativeActivity's content view is not the input method's served view. Request the IME
 // on the window DecorView instead, and use its window token when hiding.
 static bool blood_android_jni_keyboard(ANativeActivity *activity, JNIEnv *env, bool show) {
@@ -988,6 +1057,24 @@ static void blood_android_on_frame_ns(int64_t frame_time_ns, void *data) {
     (void)blood_android_unpin(host);
 }
 
+// Caller must hold a pin. Reads the safe-area insets through JNI and sends them to the
+// app as BLOOD_ANDROID_EV_INSETS (`a` = top, `b` = bottom, both in 1/16 dp).
+static bool blood_android_dispatch_insets(BloodAndroidHost *host) {
+    if (host == NULL || host->activity == NULL || !host->configured ||
+        host->window == NULL || host->handle == 0uLL || host->destroyed ||
+        host->trapped || host->stopped) {
+        return false;
+    }
+    jint top_px = 0;
+    jint bottom_px = 0;
+    if (!blood_android_read_insets_px(host->activity, &top_px, &bottom_px)) return false;
+    int32_t top = blood_android_fixed16_px((float)top_px, host->scale);
+    int32_t bottom = blood_android_fixed16_px((float)bottom_px, host->scale);
+    (void)blood_android_dispatch_pinned(
+        host, BLOOD_ANDROID_EV_INSETS, 0u, top, bottom, blood_android_mono_ns(), NULL, 0, true);
+    return true;
+}
+
 static void blood_android_configure_window_pinned(BloodAndroidHost *host, bool force_resize) {
     if (host == NULL) return;
     if (host->destroyed || host->window == NULL) {
@@ -1248,6 +1335,7 @@ static void blood_android_configure_window_pinned(BloodAndroidHost *host, bool f
             NULL,
             0,
             true);
+        (void)blood_android_dispatch_insets(host);
     }
     ANativeWindow_release(win);
     return;
@@ -2345,6 +2433,7 @@ static void blood_android_on_window_focus_changed(ANativeActivity *activity, int
         }
         (void)blood_android_dispatch_pinned(
             host, BLOOD_ANDROID_EV_FOCUS, 0u, 0, 0, blood_android_mono_ns(), NULL, 0, false);
+        (void)blood_android_dispatch_insets(host);
         (void)blood_android_sync_keyboard(host);
     }
     (void)blood_android_unpin(host);
@@ -2471,8 +2560,12 @@ static void blood_android_on_input_queue_destroyed(ANativeActivity *activity, AI
 }
 
 static void blood_android_on_content_rect_changed(ANativeActivity *activity, const ARect *rect) {
-    (void)activity;
     (void)rect;
+    BloodAndroidHost *host = blood_android_host(activity);
+    if (host == NULL || host->destroyed) return;
+    blood_android_pin(host);
+    if (!host->destroyed) (void)blood_android_dispatch_insets(host);
+    (void)blood_android_unpin(host);
 }
 
 static void blood_android_on_configuration_changed(ANativeActivity *activity) {

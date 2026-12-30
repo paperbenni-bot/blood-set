@@ -6,6 +6,10 @@
 /// the game for activity recreation, and `close` frees the box.
 namespace setapp
 
+/// Wire event sent by our patched host (`android/host/native_activity.c`): safe-area
+/// insets in 1/16 dp, `a` = top (status bar / display cutout), `b` = bottom (nav bar).
+const EV_INSETS: u32 = 200u32
+
 struct App {
     state: setui.State
     surface: ui.android.Surface<setui.Msg>
@@ -46,6 +50,12 @@ pub fn blood_android_event(
     let _ = text
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
     let result = std.hot.try_with_box_mut<App, u32>(handle) { mut app =>
+        if kind == EV_INSETS {
+            app.state.safe_top = std.num.clamp<f32>(a.to_f32() / 16.0, 0.0, 200.0)
+            app.state.safe_bottom = std.num.clamp<f32>(b.to_f32() / 16.0, 0.0, 200.0)
+            app.surface.inner.window.invalidate()
+            return ui.android.Surface.requests(app.surface, 0u32, true)
+        }
         if kind != ui.engine.EV_TICK { app.dirty = true }
         app.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
         // Seed the first 500 ms clock tick on the scene's timer queue now that the host

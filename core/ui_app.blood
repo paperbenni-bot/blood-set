@@ -44,6 +44,10 @@ pub struct State {
     pub hint_c: u64 = 0u64
     pub seed: u64 = 1u64
     pub game_no: u64 = 1u64
+    /// Safe-area insets in points, set from Android's window insets / display cutout
+    /// (status bar and notch at the top, navigation bar at the bottom). Zero on Linux.
+    pub safe_top: f32 = 0.0
+    pub safe_bottom: f32 = 0.0
 }
 
 fn now_ns() -> u64 { std.perf.now_ns() }
@@ -392,7 +396,7 @@ fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let n = s.game.board.len()
     if n == 0u64 { return }
     let aw = vp.w - 32.0
-    let ah = vp.h - 246.0
+    let ah = vp.h - 246.0 - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
     v.col("grid", ui.Box {
         w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center
@@ -537,7 +541,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { mut v =>
         v.col("main", ui.Box {
-            w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0)
+            w: .Fill
+            h: .Fill
+            gap: 10.0
+            pad: ui.Insets {
+                left: 16.0
+                top: 12.0 + s.safe_top
+                right: 16.0
+                bottom: 12.0 + s.safe_bottom
+            }
         }) { mut v =>
             header(mut v, s, ink)
             stats(mut v, s, now, ink, quiet)

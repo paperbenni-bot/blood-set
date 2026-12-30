@@ -239,3 +239,30 @@ test "grid fit keeps cards inside the area for every board size" {
         assert grid_h <= 600.0 + 0.01 || g.cw == 40.0
     }
 }
+
+test "safe-area insets keep the header below a notch and the buttons above the nav bar" {
+    let st = setui.State.new(11u64)
+    st.safe_top = 44.0
+    st.safe_bottom = 24.0
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let title = ui.key("root").child("main").child("header").child("brand").child("title")
+    let .Some(title_row) = w.slab.shown.find(title) else { assert false; return }
+    let tr = w.slab.shown.presented[title_row]
+    assert tr.y >= 12.0 + 44.0 - 0.5
+    let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
+    let .Some(new_row) = w.slab.shown.find(new_id) else { assert false; return }
+    let nr = w.slab.shown.presented[new_row]
+    assert nr.y + nr.h <= 860.0 - (12.0 + 24.0) + 0.5
+    for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
+    // Without insets the header sits higher up.
+    let plain = setui.State.new(11u64)
+    let w2 = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w2.prefer(.Instant)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(plain, mut sh2, ui.OutlineText {}, setui.draw)
+    let .Some(plain_row) = w2.slab.shown.find(title) else { assert false; return }
+    assert tr.y - w2.slab.shown.presented[plain_row].y >= 44.0 - 0.5
+}
