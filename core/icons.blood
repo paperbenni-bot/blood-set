@@ -1,0 +1,63 @@
+/// Icon masks: a small subset of Lucide (https://lucide.dev, ISC License — see
+/// third_party/lucide/LICENSE), rasterised at build time by `tools/icons` into
+/// `icon_masks.blood` and uploaded as tinted 64×64 RGBA textures.
+namespace setui
+
+pub const ICON_CHEVRON_LEFT: u64 = 0u64
+pub const ICON_CHEVRON_RIGHT: u64 = 1u64
+pub const ICON_X: u64 = 2u64
+pub const ICON_LIGHTBULB: u64 = 3u64
+pub const ICON_ROTATE_CCW: u64 = 4u64
+pub const ICON_DOWNLOAD: u64 = 5u64
+pub const ICON_LAYOUT_GRID: u64 = 6u64
+pub const ICON_PUZZLE: u64 = 7u64
+
+pub const ICON_COUNT: u64 = 8u64
+pub const ICON_PX: u64 = 64u64
+
+/// Fixed tint per icon slot (sRGB), matching how the views use it.
+fn icon_color(index: u64) -> (u8, u8, u8) {
+    match index {
+        ICON_CHEVRON_LEFT => (244u8, 248u8, 244u8),
+        ICON_CHEVRON_RIGHT => (157u8, 190u8, 180u8),
+        ICON_X => (157u8, 190u8, 180u8),
+        ICON_LIGHTBULB => (244u8, 248u8, 244u8),
+        ICON_ROTATE_CCW => (18u8, 48u8, 43u8),
+        ICON_DOWNLOAD => (18u8, 48u8, 43u8),
+        ICON_LAYOUT_GRID => (255u8, 200u8, 87u8),
+        _ => (143u8, 213u8, 255u8),
+    }
+}
+
+/// Image handle of icon `index` (0 when the host has not uploaded icons, e.g. in tests).
+pub fn State.icon_image(s: State, index: u64) -> ui.ImageId {
+    let raw = if index < s.icons.len() { s.icons[index] } else { 0u32 }
+    ui.ImageId { raw }
+}
+
+/// Decode the baked Lucide masks and upload one tinted RGBA texture per icon.
+pub fn upload_icon_images(host: u64) -> Vec<u32> needs { ui.WindowHost } {
+    let ids: Vec<u32> = []
+    if host == 0u64 { return ids }
+    let area = ICON_PX * ICON_PX
+    let masks: Vec<u8> = try {
+        std.enc.base64_decode_vec(std.bytes.of_str(ICON_MASKS_B64), .Standard)?
+    } catch {
+        std.Malformed { .. } => return ids
+    }
+    if masks.len() != area * ICON_COUNT { return ids }
+    for index in 0..ICON_COUNT {
+        let (r, g, b) = icon_color(index)
+        let offset = index * area
+        let rgba = Vec.with_capacity<u8>(area * 4u64)
+        for i in 0..area {
+            rgba.push(r)
+            rgba.push(g)
+            rgba.push(b)
+            rgba.push(masks[offset + i])
+        }
+        let raw = ui.WindowHost.image(host, 0u64, rgba, ICON_PX, ICON_PX)
+        ids.push(raw.to_u32())
+    }
+    ids
+}

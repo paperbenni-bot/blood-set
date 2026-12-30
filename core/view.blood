@@ -108,7 +108,6 @@ fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
 }
 
 fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
-    let menu_label = v.style(text_style(font_center(20.0, ui.FACE_BOLD), ink))
     let menu_box = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.07))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.13))
@@ -121,8 +120,8 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
         v.row("menu", ui.Box {
             w: .Fixed(32.0), h: .Fixed(32.0), style: menu_box, align: .Center, justify: .Center
         }) { mut v =>
-            v.on_click(Msg.GoHome)
-            v.text("l", "‹", menu_label)
+            v.on_click(Msg.AskLeaveGame)
+            v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
         }
         v.row("stats", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, gap: 0.0 }) { mut v =>
             stat_cell(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
@@ -141,7 +140,7 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
 fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
     let c = s.game.board[idx]
     let selected = s.game.is_selected(idx)
-    let is_hint = s.hint_active && (idx == s.hint_a || idx == s.hint_b || idx == s.hint_c)
+    let is_hint = hinted_card(s, idx)
     let is_error = s.error && selected
     let bg = if is_error {
         col_card_error()
@@ -238,18 +237,12 @@ fn given_card(mut v: ui.View<Msg>, s: State, key: str, c: setgame.Card, cw: f32,
 fn option_card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
     let c = s.options[idx]
     let wrong = s.error && s.chosen_wrong == idx.to_i64()
-    let hinted = s.hint_active && idx == s.hint_a
-    let bg = if wrong { col_card_error() } else if hinted { col_card_selected() } else { col_card() }
-    let edge = if wrong {
-        col_error_edge()
-    } else if hinted {
-        col_hint_edge()
-    } else {
-        col_card_edge()
-    }
-    let border_w = if wrong || hinted { 3.0 } else { 1.0 }
+    let eliminated = option_eliminated(s, idx)
+    let bg = if wrong { col_card_error() } else { col_card() }
+    let edge = if wrong { col_error_edge() } else { col_card_edge() }
+    let border_w = if wrong { 3.0 } else { 1.0 }
     let radius = std.num.max<f32>(8.0, cw * 0.095)
-    let scale = if wrong { 0.955 } else if hinted { 1.035 } else { 1.0 }
+    let scale = if wrong { 0.955 } else { 1.0 }
     let st = v.style(ui.Style {
         bg: .Some(bg)
         radius
@@ -259,6 +252,7 @@ fn option_card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
         shadow_dy: 4.0
         shadow_alpha: 0.20
         scale
+        opacity: if eliminated { 0.30 } else { 1.0 }
         animate: true
         transition: .Curve(motion.POP.enter)
         fade_enter: true
@@ -268,6 +262,11 @@ fn option_card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
         v.on_click(Msg.PickOption(idx))
         v.stack("ocard_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
             draw_symbols(mut v, s, c, cw)
+        }
+        if eliminated {
+            v.row("ruled", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.image("x", ui.Size { w: 24.0, h: 24.0 }, s.icon_image(ICON_X))
+            }
         }
     }
 }
@@ -348,15 +347,18 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
         v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
             v.row("hint", ui.Box {
-                w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, pad: ui.Insets.xy(0.0, 0.0)
+                w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, gap: 7.0,
+                pad: ui.Insets.xy(0.0, 0.0)
             }) { mut v =>
                 v.on_click(Msg.Hint)
+                v.image("icon", ui.Size { w: 17.0, h: 17.0 }, s.icon_image(ICON_LIGHTBULB))
                 v.text("l", "Hint", hint_label)
             }
             v.row("new", ui.Box {
-                w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center
+                w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
             }) { mut v =>
                 v.on_click(Msg.AskNewGame)
+                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
                 v.text("l", "New Game", new_label)
             }
         }
@@ -399,7 +401,6 @@ fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
-    let dismiss_style = v.style(text_style(font_center(17.0, ui.FACE_BOLD), quiet))
     let dismiss_box = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.06))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.16))
@@ -416,9 +417,10 @@ fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
             if stage == UPDATE_READY {
                 v.row("install", ui.Box {
                     w: .Hug, h: .Fixed(28.0), style: install_box, align: .Center, justify: .Center,
-                    pad: ui.Insets.xy(11.0, 0.0)
+                    gap: 5.0, pad: ui.Insets.xy(9.0, 0.0)
                 }) { mut v =>
                     v.on_click(Msg.InstallUpdate)
+                    v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_DOWNLOAD))
                     v.text("l", "Install", install_label)
                 }
             }
@@ -426,7 +428,7 @@ fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
                 w: .Fixed(28.0), h: .Fixed(28.0), style: dismiss_box, align: .Center, justify: .Center
             }) { mut v =>
                 v.on_click(Msg.DismissUpdate)
-                v.text("l", "×", dismiss_style)
+                v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_X))
             }
         }
     }
@@ -495,6 +497,7 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     v.col("over", ui.Box {
         w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
     }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
         v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 12.0 }) { mut v =>
             v.text("kicker", "GAME OVER", kicker)
             v.text("title", "All sets found!", title)
@@ -505,15 +508,28 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
                 over_stat(mut v, "time", time_text(s.elapsed_ns), "TIME", ink, quiet)
             }
-            v.row("again", ui.Box { w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center }) { mut v =>
+            v.row("again", ui.Box {
+                w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center, gap: 7.0
+            }) { mut v =>
                 v.on_click(Msg.NewGame)
+                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
                 v.text("l", "Play Again", new_label)
             }
         }
     }
 }
 
-fn confirm_new_game(mut v: ui.View<Msg>, ink: ui.Color, quiet: ui.Color) {
+fn confirm_dialog(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let leaving = s.confirm == CONFIRM_LEAVE
+    let title_text = if leaving { "Leave this game?" } else { "Start a new game?" }
+    let detail_text = if leaving {
+        "Your current progress will be lost."
+    } else {
+        "Your current score and timer will be reset."
+    }
+    let cancel_text = if leaving { "Stay" } else { "Cancel" }
+    let yes_text = if leaving { "Leave" } else { "New Game" }
+    let yes_msg = if leaving { Msg.ConfirmLeave } else { Msg.NewGame }
     let backdrop = v.style(ui.Style {
         bg: .Some(rgba(0x03100E, 0.66))
         overlay: true
@@ -561,21 +577,25 @@ fn confirm_new_game(mut v: ui.View<Msg>, ink: ui.Color, quiet: ui.Color) {
     v.col("confirm", ui.Box {
         w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
     }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelConfirm)
         v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
-            v.text("title", "Start a new game?", title)
-            v.text_box("detail", "Your current score and timer will be reset.", .Fill, .Hug, detail)
+            v.text("title", title_text, title)
+            v.text_box("detail", detail_text, .Fill, .Hug, detail)
             v.row("buttons", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 10.0 }) { mut v =>
                 v.row("cancel", ui.Box {
                     w: .Fill, h: .Fill, style: cancel_box, align: .Center, justify: .Center
                 }) { mut v =>
-                    v.on_click(Msg.CancelNewGame)
-                    v.text("l", "Cancel", cancel_label)
+                    v.on_click(Msg.CancelConfirm)
+                    v.text("l", cancel_text, cancel_label)
                 }
                 v.row("yes", ui.Box {
-                    w: .Fill, h: .Fill, style: yes_box, align: .Center, justify: .Center
+                    w: .Fill, h: .Fill, style: yes_box, align: .Center, justify: .Center, gap: 6.0
                 }) { mut v =>
-                    v.on_click(Msg.NewGame)
-                    v.text("l", "New Game", yes_label)
+                    v.on_click(yes_msg)
+                    if !leaving {
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                    }
+                    v.text("l", yes_text, yes_label)
                 }
             }
         }
@@ -584,17 +604,26 @@ fn confirm_new_game(mut v: ui.View<Msg>, ink: ui.Color, quiet: ui.Color) {
 
 // --- home menu -------------------------------------------------------------
 
-fn mode_card(mut v: ui.View<Msg>, key: str, title_text: str, detail_text: str, mode: u64, box_st: ui.StyleId, title_st: ui.StyleId, detail_st: ui.StyleId, chev_st: ui.StyleId) {
+fn mode_card(mut v: ui.View<Msg>, s: State, key: str, title_text: str, detail_text: str, mode: u64, icon_index: u64, box_st: ui.StyleId, title_st: ui.StyleId, detail_st: ui.StyleId) {
+    let icon_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.06))
+        radius: 12.0
+    })
     v.row(key, ui.Box {
-        w: .Fill, h: .Hug, style: box_st, align: .Center, justify: .SpaceBetween, gap: 10.0,
-        pad: ui.Insets.xy(18.0, 15.0)
+        w: .Fill, h: .Hug, style: box_st, align: .Center, justify: .SpaceBetween, gap: 12.0,
+        pad: ui.Insets.xy(16.0, 15.0)
     }) { mut v =>
         v.on_click(Msg.StartMode(mode))
+        v.row("icon_box", ui.Box {
+            w: .Fixed(38.0), h: .Fixed(38.0), style: icon_box, align: .Center, justify: .Center
+        }) { mut v =>
+            v.image("icon", ui.Size { w: 22.0, h: 22.0 }, s.icon_image(icon_index))
+        }
         v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start }) { mut v =>
             v.text("title", title_text, title_st)
             v.text_box("detail", detail_text, .Fill, .Hug, detail_st)
         }
-        v.text("go", "›", chev_st)
+        v.image("go", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_RIGHT))
     }
 }
 
@@ -630,7 +659,6 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         fade_enter: true
         enter_dy: 10.0
     })
-    let chev_style = v.style(text_style(font(24.0, ui.FACE_MEDIUM), quiet))
     let more_style = v.style(text_style(font(12.0, ui.FACE_MEDIUM), quiet))
     v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start, justify: .Start }) { mut v =>
         v.row("brand", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -641,25 +669,27 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
             mode_card(
                 mut v,
+                s,
                 "mode_full",
                 "Full game",
                 "Find sets on the table. 81 cards, extra cards dealt when stuck, finish the deck.",
                 MODE_FULL,
+                ICON_LAYOUT_GRID,
                 mode_box,
                 mode_title,
-                mode_detail,
-                chev_style
+                mode_detail
             )
             mode_card(
                 mut v,
+                s,
                 "mode_third",
                 "Find the third",
                 "Two cards of a set are given — pick the one card that completes it.",
                 MODE_FIND_THIRD,
+                ICON_PUZZLE,
                 mode_box,
                 mode_title,
-                mode_detail,
-                chev_style
+                mode_detail
             )
         }
         v.text_box("more", "More practice modes will land here.", .Fill, .Hug, more_style)
@@ -676,6 +706,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         gradient: .Some(ui.Gradient { from: col_bg_top(), to: col_bg_bottom(), vertical: true })
     })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { mut v =>
+        if s.screen == SCREEN_GAME && s.confirm == CONFIRM_NONE
+            && !(s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished) {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
+        }
         v.col("main", ui.Box {
             w: .Fill
             h: .Fill
@@ -705,8 +739,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.screen == SCREEN_GAME && s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
             game_over(mut v, s, ink, quiet)
         }
-        if s.screen == SCREEN_GAME && s.confirm_new {
-            confirm_new_game(mut v, ink, quiet)
+        if s.screen == SCREEN_GAME && s.confirm != CONFIRM_NONE {
+            confirm_dialog(mut v, s, ink, quiet)
         }
     }
 }

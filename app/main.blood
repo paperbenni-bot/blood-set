@@ -76,6 +76,7 @@ pub fn blood_android_event(
             app.symbols_ready = true
             provide { ui.WindowHost } {
                 app.state.images = setui.upload_symbol_images(handle)
+                app.state.icons = setui.upload_icon_images(handle)
             }
         }
         app.state.reduce_motion = reduce_motion

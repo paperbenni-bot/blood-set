@@ -57,9 +57,14 @@ test "tapping the hint button highlights a real set and counts a hint" {
     assert st.game.hints == 1u64
     assert st.hint_active
     assert st.flash == setui.FLASH_HINT
+    assert st.hint_stage == 1u64
     assert setgame.forms_set(st.game.board[st.hint_a], st.game.board[st.hint_b], st.game.board[st.hint_c])
     let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
     assert (st.hint_a == i && st.hint_b == j && st.hint_c == k)
+    // The first hint only reveals one card, not the whole solution.
+    assert setui.hinted_card(st, st.hint_a)
+    assert !setui.hinted_card(st, st.hint_b)
+    assert !setui.hinted_card(st, st.hint_c)
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
 }
 
@@ -163,24 +168,24 @@ test "new game resets counters and reshuffles" {
     let .Some((nx, ny)) = center_of(w, new_id) else { assert false; return }
     tap(mut w, mut st, nx, ny)
     // New Game asks for confirmation first; Cancel keeps the game.
-    assert st.confirm_new
+    assert st.confirm == setui.CONFIRM_NEW
     assert st.game.sets == 1u64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let cancel_id = ui.key("root").child("confirm").child("panel").child("buttons").child("cancel")
     let .Some((cx, cy)) = center_of(w, cancel_id) else { assert false; return }
     tap(mut w, mut st, cx, cy)
-    assert !st.confirm_new
+    assert st.confirm == setui.CONFIRM_NONE
     assert st.game.sets == 1u64
     assert st.seed == old_seed
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let .Some((nx2, ny2)) = center_of(w, new_id) else { assert false; return }
     tap(mut w, mut st, nx2, ny2)
-    assert st.confirm_new
+    assert st.confirm == setui.CONFIRM_NEW
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let yes_id = ui.key("root").child("confirm").child("panel").child("buttons").child("yes")
     let .Some((yx, yy)) = center_of(w, yes_id) else { assert false; return }
     tap(mut w, mut st, yx, yy)
-    assert !st.confirm_new
+    assert st.confirm == setui.CONFIRM_NONE
     assert st.game.sets == 0u64
     assert st.game.mistakes == 0u64
     assert st.game.hints == 0u64
@@ -327,12 +332,16 @@ test "symbol textures reserve 27 slots and a restored snapshot drops stale image
     let st = setui.State.new(3u64)
     assert st.symbol_image(0u8, 0u8, 0u8).is_none()
     st.images = Vec.filled<u32>(27u64, 7u32)
+    st.icons = Vec.filled<u32>(8u64, 9u32)
     assert st.symbol_image(0u8, 0u8, 0u8).raw == 7u32
     assert st.symbol_image(2u8, 2u8, 2u8).raw == 7u32
     assert st.symbol_image(0u8, 0u8, 1u8).raw == 7u32
+    assert st.icon_image(setui.ICON_X).raw == 9u32
     let back = setui.restore(std.bytes.of_str(setui.snapshot(st)))
     assert back.images.is_empty()
+    assert back.icons.is_empty()
     assert back.symbol_image(1u8, 1u8, 1u8).is_none()
+    assert back.icon_image(setui.ICON_X).is_none()
     assert !st.symbol_image(0u8, 0u8, 0u8).is_none()
 }
 
@@ -416,7 +425,23 @@ test "home menu starts the full game or find-the-third and returns home" {
     let .Some((mx, my)) = center_of(w, menu) else { assert false; return }
     // The compact top bar has no big title header.
     assert center_of(w, ui.key("root").child("main").child("header")) is .None
+    // Leaving mid-game asks first; Stay keeps the game.
     tap(mut w, mut st, mx, my)
+    assert st.screen == setui.SCREEN_GAME
+    assert st.confirm == setui.CONFIRM_LEAVE
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let confirm_cancel = ui.key("root").child("confirm").child("panel").child("buttons").child("cancel")
+    let .Some((sx, sy)) = center_of(w, confirm_cancel) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.confirm == setui.CONFIRM_NONE && st.screen == setui.SCREEN_GAME
+    // Leaving confirmed returns home.
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    tap(mut w, mut st, mx, my)
+    assert st.confirm == setui.CONFIRM_LEAVE
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let confirm_yes = ui.key("root").child("confirm").child("panel").child("buttons").child("yes")
+    let .Some((lx, ly)) = center_of(w, confirm_yes) else { assert false; return }
+    tap(mut w, mut st, lx, ly)
     assert st.screen == setui.SCREEN_HOME
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let .Some((fx2, fy2)) = center_of(w, full) else { assert false; return }
@@ -426,6 +451,12 @@ test "home menu starts the full game or find-the-third and returns home" {
     assert st.game.board.len() >= 12u64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
+    // System Back / Escape follows the same confirmation path and Escape cancels it.
+    w.input_with(mut st, ui.Input.Key { key: .Escape }, setui.draw, setui.on)
+    assert st.screen == setui.SCREEN_GAME && st.confirm == setui.CONFIRM_LEAVE
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    w.input_with(mut st, ui.Input.Key { key: .Escape }, setui.draw, setui.on)
+    assert st.screen == setui.SCREEN_GAME && st.confirm == setui.CONFIRM_NONE
 }
 
 test "find-the-third counts mistakes, hints and correct completions" {
@@ -449,12 +480,22 @@ test "find-the-third counts mistakes, hints and correct completions" {
     w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
     assert !st.error && st.chosen_wrong == -1
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    // Hint highlights the completing option.
+    // Hint rules out one wrong option instead of revealing the answer.
+    let wrong_before = st.game.mistakes
     let hint_id = ui.key("root").child("main").child("footer").child("buttons").child("hint")
     let .Some((hx, hy)) = center_of(w, hint_id) else { assert false; return }
     tap(mut w, mut st, hx, hy)
-    assert st.hint_active && st.hint_a == st.answer_idx
     assert st.game.hints == 1u64
+    assert setui.eliminated_count(st) == 1u64
+    let ruled = -1i64
+    for i in 0..st.options.len() {
+        if setui.option_eliminated(st, i) { ruled = i.to_i64() }
+    }
+    assert ruled >= 0 && ruled.to_u64() != st.answer_idx
+    // A ruled-out option ignores taps (no mistake).
+    let .Some((rx, ry)) = option_center(w, ruled.to_u64()) else { assert false; return }
+    tap(mut w, mut st, rx, ry)
+    assert st.game.mistakes == wrong_before && !st.error
     // The correct option advances the counters and deals a fresh pair of givens.
     let old_a = st.pair_a
     let old_b = st.pair_b
@@ -462,7 +503,7 @@ test "find-the-third counts mistakes, hints and correct completions" {
     tap(mut w, mut st, okx, oky)
     assert st.game.sets == 1u64
     assert st.flash == setui.FLASH_SET
-    assert !st.hint_active
+    assert setui.eliminated_count(st) == 0u64
     assert st.options.len() == 6u64
     assert st.third == setgame.completion_card(st.pair_a, st.pair_b)
     assert setgame.forms_set(st.pair_a, st.pair_b, st.third)
@@ -525,4 +566,32 @@ test "timer tick moves the clock target and requests roll frames" {
     assert st.clock_secs >= 3u64
     assert st.clock_prev_secs == st.clock_secs
     assert st.clock_start_ns == 0u64
+}
+
+
+test "full-game hints reveal one card, then two, then the set" {
+    let st = setui.State.new(1234u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let hint_id = ui.key("root").child("main").child("footer").child("buttons").child("hint")
+    let .Some((hx, hy)) = center_of(w, hint_id) else { assert false; return }
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_stage == 1u64 && st.game.hints == 1u64
+    assert setui.hinted_card(st, st.hint_a)
+    assert !setui.hinted_card(st, st.hint_b) && !setui.hinted_card(st, st.hint_c)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_stage == 2u64 && st.game.hints == 2u64
+    assert setui.hinted_card(st, st.hint_a) && setui.hinted_card(st, st.hint_b)
+    assert !setui.hinted_card(st, st.hint_c)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_stage == 3u64 && st.game.hints == 3u64
+    assert setui.hinted_card(st, st.hint_a) && setui.hinted_card(st, st.hint_b) && setui.hinted_card(st, st.hint_c)
+    // Further presses re-show the full set without counting extra hints.
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    tap(mut w, mut st, hx, hy)
+    assert st.hint_stage == 3u64 && st.game.hints == 3u64
 }

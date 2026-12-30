@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.3.0"
+pub const APP_VERSION: str = "0.4.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -22,6 +22,10 @@ pub const SCREEN_GAME: u64 = 1u64
 pub const MODE_FULL: u64 = 0u64
 pub const MODE_FIND_THIRD: u64 = 1u64
 
+pub const CONFIRM_NONE: u64 = 0u64
+pub const CONFIRM_NEW: u64 = 1u64
+pub const CONFIRM_LEAVE: u64 = 2u64
+
 const TICK_MS: i64 = 500
 const FLASH_MS: i64 = 1500
 const ERROR_MS: i64 = 800
@@ -37,9 +41,10 @@ pub enum Msg {
     PickOption(u64)
     NewGame
     AskNewGame
-    CancelNewGame
+    AskLeaveGame
+    CancelConfirm
+    ConfirmLeave
     StartMode(u64)
-    GoHome
     Hint
     ClearError(u64)
     ClearFlash(u64)
@@ -70,7 +75,10 @@ pub struct State {
     pub screen: u64 = SCREEN_GAME
     /// Practice mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`).
     pub mode: u64 = MODE_FULL
-    pub confirm_new: bool = false
+    /// Which confirmation dialog is open (`CONFIRM_NONE`, `CONFIRM_NEW`, `CONFIRM_LEAVE`).
+    pub confirm: u64 = CONFIRM_NONE
+    /// Full-game progressive hint level: 0 off, 1 one card, 2 two cards, 3 all three.
+    pub hint_stage: u64 = 0u64
     /// Find-the-third puzzle: two given cards, the completion and shuffled options.
     pub pair_a: setgame.Card = setgame.Card.from_code(0u8)
     pub pair_b: setgame.Card = setgame.Card.from_code(0u8)
@@ -78,6 +86,8 @@ pub struct State {
     pub options: Vec<setgame.Card> = []
     pub answer_idx: u64 = 0u64
     pub chosen_wrong: i64 = -1
+    /// Bit `i` means wrong option `i` was ruled out by a hint.
+    pub eliminated_mask: u64 = 0u64
     /// Rolling clock: displayed second, previous second and the time the roll began.
     pub clock_secs: u64 = 0u64
     pub clock_prev_secs: u64 = 0u64
@@ -100,6 +110,8 @@ pub struct State {
     /// order `setui.upload_symbol_images` returns them. Runtime-only: the host fills
     /// this after upload; snapshots clear it on restore.
     pub images: Vec<u32> = []
+    /// Raw ids of the uploaded Lucide icon textures (see `setui.upload_icon_images`).
+    pub icons: Vec<u32> = []
 }
 
 pub fn now_ns() -> u64 { std.perf.now_ns() }
@@ -134,6 +146,7 @@ fn next_puzzle(mut s: State) {
     s.options = p.options
     s.answer_idx = p.answer_idx
     s.chosen_wrong = -1
+    s.eliminated_mask = 0u64
 }
 
 /// Reset counters, timers and the timer animation for a fresh round of the current mode.
@@ -145,7 +158,9 @@ fn reset(mut s: State, seed: u64) {
     s.error = false
     s.hint_active = false
     s.flash = FLASH_NONE
-    s.confirm_new = false
+    s.confirm = CONFIRM_NONE
+    s.hint_stage = 0u64
+    s.eliminated_mask = 0u64
     s.chosen_wrong = -1
     s.error_no += 1u64
     s.flash_no += 1u64
@@ -192,6 +207,46 @@ pub fn apply_update(mut s: State, stage: u64, tag_bytes: [u8]) {
     if stage <= UPDATE_FAILED { s.update_stage = stage }
 }
 
+/// Whether board card `idx` is currently outlined as a progressive hint.
+pub fn hinted_card(s: State, idx: u64) -> bool {
+    if s.screen != SCREEN_GAME || s.mode != MODE_FULL || !s.hint_active || s.hint_stage == 0u64 {
+        return false
+    }
+    if idx == s.hint_a { return true }
+    if s.hint_stage >= 2u64 && idx == s.hint_b { return true }
+    if s.hint_stage >= 3u64 && idx == s.hint_c { return true }
+    false
+}
+
+/// Whether find-the-third option `idx` was ruled out by a hint.
+pub fn option_eliminated(s: State, idx: u64) -> bool {
+    if idx >= 64u64 { return false }
+    ((s.eliminated_mask >> idx) & 1u64) != 0u64
+}
+
+pub fn eliminated_count(s: State) -> u64 {
+    let n = 0u64
+    for i in 0..s.options.len() {
+        if option_eliminated(s, i) { n += 1u64 }
+    }
+    n
+}
+
+fn leave_home(mut s: State) {
+    s.screen = SCREEN_HOME
+    s.confirm = CONFIRM_NONE
+    s.clock_start_ns = 0u64
+    s.clock_anim_no += 1u64
+    s.game_no += 1u64
+    s.error_no += 1u64
+    s.flash_no += 1u64
+    s.hint_no += 1u64
+    s.error = false
+    s.hint_active = false
+    s.flash = FLASH_NONE
+    s.chosen_wrong = -1
+}
+
 /// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
 fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
     if s.screen != SCREEN_GAME { return }
@@ -221,6 +276,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 .FoundSet => {
                     s.error = false
                     s.hint_active = false
+                    s.hint_stage = 0u64
                     s.hint_no += 1u64
                     if s.game.phase == setgame.Phase.Finished {
                         s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
@@ -241,7 +297,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             if s.screen != SCREEN_GAME || s.mode != MODE_FIND_THIRD || s.error || s.game.phase != .Playing {
                 return move cmds
             }
-            if idx >= s.options.len() { return move cmds }
+            if idx >= s.options.len() || option_eliminated(s, idx) { return move cmds }
             if idx == s.answer_idx {
                 s.game.sets += 1u64
                 s.error = false
@@ -265,39 +321,65 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
         }
         .AskNewGame => {
-            if s.screen == SCREEN_GAME { s.confirm_new = true }
+            if s.screen == SCREEN_GAME { s.confirm = CONFIRM_NEW }
         }
-        .CancelNewGame => {
-            s.confirm_new = false
+        .AskLeaveGame => {
+            if s.screen != SCREEN_GAME { return move cmds }
+            if s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
+                leave_home(mut s)
+            } else {
+                s.confirm = CONFIRM_LEAVE
+            }
+        }
+        .CancelConfirm => {
+            s.confirm = CONFIRM_NONE
+        }
+        .ConfirmLeave => {
+            if s.screen == SCREEN_GAME { leave_home(mut s) }
         }
         .StartMode(mode) => {
             s.start_mode(mode, s.seed)
             cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
         }
-        .GoHome => {
-            s.screen = SCREEN_HOME
-            s.confirm_new = false
-            s.clock_start_ns = 0u64
-            s.clock_anim_no += 1u64
-            s.game_no += 1u64
-        }
         .Hint => {
             if s.screen != SCREEN_GAME || s.error || s.game.phase != .Playing { return move cmds }
             if s.mode == MODE_FIND_THIRD {
-                s.hint_a = s.answer_idx
-                s.hint_active = true
-                s.hint_no += 1u64
-                s.game.hints += 1u64
-                s.flash = FLASH_HINT
-                s.flash_no += 1u64
-                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
-                cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                // Rule out one wrong option per hint instead of revealing the answer.
+                let target: i64 = -1
+                for i in 0..s.options.len() {
+                    if target < 0 && i != s.answer_idx && !option_eliminated(s, i) {
+                        target = i.to_i64()
+                    }
+                }
+                if target >= 0 {
+                    let t = target.to_u64()
+                    s.eliminated_mask = s.eliminated_mask | (1u64 << t)
+                    s.game.hints += 1u64
+                    s.hint_active = false
+                    s.flash = FLASH_HINT
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
             } else {
-                let found = s.game.hint()
-                if found is .Some(cards) {
-                    s.hint_a = cards.0
-                    s.hint_b = cards.1
-                    s.hint_c = cards.2
+                if s.hint_stage == 0u64 {
+                    let found = s.game.hint()
+                    if found is .Some(cards) {
+                        s.hint_a = cards.0
+                        s.hint_b = cards.1
+                        s.hint_c = cards.2
+                        s.hint_stage = 1u64
+                        s.hint_active = true
+                        s.hint_no += 1u64
+                        s.flash = FLASH_HINT
+                        s.flash_no += 1u64
+                        cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                        cmds.after(std.time.millis(HINT_MS), Msg.ClearHint(s.hint_no))
+                    }
+                } else {
+                    if s.hint_stage < 3u64 {
+                        s.hint_stage += 1u64
+                        s.game.hints += 1u64
+                    }
                     s.hint_active = true
                     s.hint_no += 1u64
                     s.flash = FLASH_HINT
@@ -352,9 +434,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 /// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home` or `third`).
 pub fn demo_state(seed: u64, name: str) -> State {
     if name == "home" { return State.new_home(seed) }
-    if name == "third" {
+    if name == "third" || name == "third_hint" {
         let s = State.new(seed)
         s.start_mode(MODE_FIND_THIRD, seed)
+        if name == "third_hint" {
+            let cmds = ui.Cmds.new<Msg>()
+            let _ = on(mut s, .Hint, move cmds)
+        }
         return s
     }
     let s = State.new(seed)
@@ -408,7 +494,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
             apply_update(mut s, UPDATE_READY, std.bytes.of_str("v9.9.9"))
         }
         "confirm" => {
-            s.confirm_new = true
+            s.confirm = CONFIRM_NEW
         }
         _ => {}
     }
@@ -428,12 +514,13 @@ pub fn restore(bytes: [u8]) -> State {
     let restored: State = std.json.decode<State>(text) ?? State.new_home(fresh_seed)
     // Runtime-only fields belong to the old host; the new host re-uploads and re-checks.
     restored.images.clear()
+    restored.icons.clear()
     restored.update_stage = UPDATE_NONE
     restored.update_tag = ""
     restored.update_dismissed = false
     restored.update_install_requested = false
     restored.update_restart_requested = false
-    restored.confirm_new = false
+    restored.confirm = CONFIRM_NONE
     restored.reduce_motion = false
     restored.clock_prev_secs = restored.clock_secs
     restored.clock_start_ns = 0u64

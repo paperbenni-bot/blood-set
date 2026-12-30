@@ -68,24 +68,33 @@ pub fn clock_progress(s: State, now_ns: u64) -> f32 {
     1.0 - inv * inv * inv
 }
 
+fn hint_text(s: State) -> str {
+    if s.hint_stage <= 1u64 { return "Hint: one blue card is part of a set" }
+    if s.hint_stage == 2u64 { return "Hint: the two blue cards need one more" }
+    "Hint: the blue cards form a set"
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
         if s.error { return "Not the third card — try again" }
         if s.flash == FLASH_SET { return "Correct! Next pair" }
-        if s.flash == FLASH_HINT { return "Hint: the blue card completes it" }
-        if s.hint_active { return "Tap the blue card" }
+        if s.flash == FLASH_HINT {
+            let n = eliminated_count(s)
+            if n == 1u64 { return "Hint: 1 wrong option ruled out" }
+            return "Hint: $n wrong options ruled out"
+        }
         return "Which card completes the set?"
     }
     if s.error { return "Not a set — pick again" }
     if s.flash == FLASH_SET { return "SET! Nice find" }
     if s.flash == FLASH_DEAL { return "No set here — dealt 3 more" }
-    if s.flash == FLASH_HINT { return "Hint: the blue cards form a set" }
+    if s.flash == FLASH_HINT { return hint_text(s) }
     if s.game.phase == setgame.Phase.Finished {
         if s.game.board.is_empty() { return "Every last card found a set" }
         return "No sets left on the table"
     }
     match s.game.selected.len() {
-        0u64 => if s.hint_active { "Tap a blue card" } else { "Tap three cards that form a set" }
+        0u64 => if s.hint_active { hint_text(s) } else { "Tap three cards that form a set" }
         1u64 => "1 picked — choose 2 more"
         _ => "2 picked — choose the third"
     }
@@ -94,7 +103,7 @@ pub fn status_text(s: State) -> str {
 pub fn status_color(s: State, quiet: ui.Color) -> ui.Color {
     if s.error { return col_salmon() }
     if s.flash == FLASH_SET { return col_mint() }
-    if s.flash == FLASH_HINT { return col_sky() }
+    if s.flash == FLASH_HINT || s.hint_active { return col_sky() }
     if s.flash == FLASH_DEAL { return col_gold() }
     if s.game.phase == setgame.Phase.Finished { return col_mint() }
     quiet
@@ -123,7 +132,8 @@ pub fn status_token(s: State) -> u64 {
         s.game.selected.len() % 4u64
     }
     let mode_bit = if s.mode == MODE_FIND_THIRD { 1u64 } else { 0u64 }
-    kind * 4096u64 + mode_bit * 2048u64 + picked * 32u64 + (s.game_no % 8u64) * 2u64 + (s.hint_no % 2u64)
+    kind * 16384u64 + mode_bit * 8192u64 + (s.hint_stage % 4u64) * 2048u64
+        + picked * 64u64 + (s.game_no % 8u64) * 4u64 + (s.hint_no % 4u64)
 }
 
 /// Whether the update banner takes a row at the top of the current screen.

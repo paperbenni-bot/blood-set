@@ -6,7 +6,7 @@
 ///
 /// Without arguments the window opens on the home menu. `--demo` plays the game into a
 /// named state through `setui.demo_state` so screenshots can be rendered without a device
-/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `third`).
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `third`, `third_hint`, `confirm`).
 /// In interactive mode a background task checks GitHub for a newer release, downloads it,
 /// and the update banner installs it (replace binary + restart); headless renders skip it.
 namespace set_linux
@@ -60,7 +60,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
         let sh = ui.Window.open(411.0, 860.0, "Set Practice", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
         if !sh.is_open() { return 2u8 }
         defer sh.close()
-        state.images = setui.upload_symbol_images(ui.Window.host_handle(sh))
+        let host = ui.Window.host_handle(sh)
+        state.images = setui.upload_symbol_images(host)
+        state.icons = setui.upload_icon_images(host)
         let scene = ui.Scene.new<setui.Msg>(411.0, 860.0)
         if interactive {
             if state.game.phase == setgame.Phase.Playing {

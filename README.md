@@ -12,7 +12,7 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Web status page (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.3.0. The game rules and UI are covered by 36 host tests (`blood test`), CI
+> Status: v0.4.0. The game rules and UI are covered by 37 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploy the web page. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -30,23 +30,26 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 <p align="center">
   <img src="screenshots/picked.png" width="30%" alt="Two cards picked, outlined in gold">
   &nbsp;
-  <img src="screenshots/hint.png" width="30%" alt="Hint pressed: three cards outlined in blue">
+  <img src="screenshots/hint.png" width="30%" alt="First hint in Full game: one card outlined in blue">
   &nbsp;
-  <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
+  <img src="screenshots/third-hint.png" width="30%" alt="Find-the-third hint rules out one wrong option">
 </p>
 <p align="center">
+  <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
+  &nbsp;
   <img src="screenshots/confirm.png" width="30%" alt="New Game confirmation popup">
   &nbsp;
   <img src="screenshots/game-over.png" width="30%" alt="Game over panel with the final stats">
-  &nbsp;
-  <img src="screenshots/update.png" width="30%" alt="Update banner at the top with an Install button">
+</p>
+<p align="center">
+  <img src="screenshots/update.png" width="40%" alt="Update banner at the top with an Install button">
 </p>
 
 These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
 layout and drawing code that ships in the Android APK. The states are produced by
-`--demo <state>` through the same update/pick code (`home`, `fresh`, `third`, `picked`,
-`hint`, `invalid`, `confirm`, `over`, `update`).
+`--demo <state>` through the same update/pick code (`home`, `fresh`, `third`, `third_hint`,
+`picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
 
 ## What it does
 
@@ -59,9 +62,13 @@ layout and drawing code that ships in the Android APK. The states are produced b
 - **Home menu and practice modes.** The app opens on a home menu with two modes:
   **Full game** (the 81-card table below) and **Find the third** (two cards of a set are
   given; pick the one completing card from six options — correct answers advance to a
-  fresh pair, wrong picks count a miss and clear, hints highlight the answer; endless
-  practice). A small back/menu button in the game returns to the modes menu. More modes
-  can be added as further `MODE_*` constants and home cards.
+  fresh pair, wrong picks count a miss and clear; endless practice). More modes can be
+  added as further `MODE_*` constants and home cards.
+- **Leaving asks too.** The back/menu button in the game (and system Back / Escape on
+  Android and Linux) opens the same kind of confirmation, “Leave this game? — Stay /
+  Leave”, so an in-progress round is never discarded silently. A finished game has no
+  progress to lose, so Back from the game-over panel returns to the menu directly. On the
+  home menu, unhandled system Back exits the app.
 - **Compact top bar.** In-game there is no persistent title header: one slim row has the
   menu button and four stats separated by thin dividers instead of individual chips/cards,
   freeing ~60 pt of vertical space for cards.
@@ -71,10 +78,20 @@ layout and drawing code that ships in the Android APK. The states are produced b
   snaps the values.
 - **Practice feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
-  three extra cards were dealt); hints outline one real set in blue for 2.8 s.
+  three extra cards were dealt).
+- **Hints nudge instead of solving.** In **Full game** hints are progressive: the first
+  press outlines just one card of a set (status: “one blue card is part of a set”), the
+  second press adds the second card, and the third press reveals the set — the hint level
+  stays with that board until a set is found. In **Find the third** a hint rules out one
+  wrong option at a time (faded card with an ×; tapping it does nothing), leaving the
+  player to finish the deduction.
 - **New Game asks first.** The New Game button opens a confirmation panel ("Start a new
   game?" — Cancel / New Game) so an accidental tap does not wipe the round; Play Again on
   the game-over panel still starts immediately.
+- **Consistent icons.** Menu/back, mode cards, Hint, New Game, Install, dismiss and
+  Play Again use a vendored subset of [Lucide](https://lucide.dev) (ISC License): clean
+  24×24 line icons rasterised at build time into tinted textures — no more ad-hoc
+  chevrons and × text glyphs.
 - **Animations from Blood's `pkg/motion`.** Cards fade/slide in when dealt and pop to
   1.04× when selected or 0.96× on a mistake; replacement cards keyed by card code pop in;
   the status line and game-over panel fade/slide in; buttons and the update banner use
@@ -159,10 +176,14 @@ core/                    set_core — pure Blood, no FFI, host-testable
   view.blood             header, stats, cards, board, footer, update banner, game over
   symbols.blood          SVG symbol definitions + decode baked masks into 27 GPU textures
   symbol_masks.blood     generated by tools/masks: 9 base64 alpha masks (no runtime SVG)
+  icons.blood            Lucide icon slots, tints and mask -> texture upload
+  icon_masks.blood       generated by tools/icons: 8 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
-  ui_tests.blood         20 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         21 headless UI tests (real scene, fake shell + text)
   updater_tests.blood    3 updater/version tests
-tools/masks/             build-time generator: SVG docs -> pkg/svg -> base64 masks
+tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
+tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
+third_party/lucide/      Lucide ISC License text
 web/                     set_web — shared game rules compiled to wasm32-unknown-unknown
   main.blood             headless wasm ABI + start() self-check
   static/index.html      page that declares the missing browser frontend
@@ -181,6 +202,7 @@ linux/                   set_linux — native desktop window + background auto-u
 scripts/build-apk.sh     Blood cdylib + javac/d8 -> aapt2 -> zipalign -> apksigner
 scripts/build-web.sh     Blood wasm cdylib + static shell -> dist/web/
 scripts/gen-symbol-masks.sh   regenerate core/symbol_masks.blood (needs pkg/svg)
+scripts/gen-icon-masks.sh     regenerate core/icon_masks.blood (needs pkg/svg)
 scripts/linux-clang      BLOOD_CC wrapper that enables the wgpu-native renderer
 screenshots/             offscreen renders of the game states (see above)
 .github/workflows/android.yml   CI: test, build APK + Linux + web, publish releases, deploy Pages
@@ -239,9 +261,9 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ./build/set-linux --demo hint --headless-render hint.png --frames 2
 ```
 
-`--demo` accepts `home`, `fresh` (default), `third`, `picked`, `invalid`, `hint`, `over`,
-`confirm` and `update`. A normal interactive launch opens the home menu; headless renders
-skip the updater and are deterministic. Install only the static archive
+`--demo` accepts `home`, `fresh` (default), `third`, `third_hint`, `picked`, `invalid`,
+`hint`, `over`, `confirm` and `update`. A normal interactive launch opens the home menu;
+headless renders skip the updater and are deterministic. Install only the static archive
 (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
 shared library beside the archive would be preferred and the binary would then need it at
 run time.
@@ -269,7 +291,7 @@ rules self-check in Wasm, and the game-logic exports are documented at the top o
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (36 tests); builds `libset.so` + the Java updater shim and packages the APK with
+  (37 tests); builds `libset.so` + the Java updater shim and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -287,7 +309,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.3.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.4.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -322,7 +344,7 @@ APK with `aapt2`, `zipalign -P 16` and `apksigner`. It points `BLOOD_CC` at the 
 ## Tests
 
 ```sh
-blood test     # 36 tests, all on the host, no Android tools or GPU needed
+blood test     # 37 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -335,9 +357,10 @@ presented coordinates, advances timers, plays a game to the end, restarts from t
 game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, both modes, the find-the-third mistake/
-hint/correct flow, the New Game confirmation cancel/confirm paths, and verifies that a
+progressive-hint/correct flow, the full-game 1→2→3 card hint stages, the New Game and
+Leave confirmation cancel/confirm paths (including Escape/Back), and verifies that a
 clock second change paints two rolling digit faces with edge fade and requests roll
-frames, and round-trips the snapshot (clearing runtime image ids/updater state).
+frames, and round-trips the snapshot (clearing runtime image/icon ids/updater state).
 `core/updater_tests.blood` covers release-tag parsing, version comparison and updater
 report transitions.
 
@@ -419,6 +442,14 @@ there has a few potholes worth knowing about.
   image. `pkg/svg` at build time + the host image store solve it cleanly, but the app has
   to upload its own textures (Android supplies the host handle in `blood_android_event`;
   the Linux entry point opens a `Window` itself to get one).
+- **Icons: no bundled open-source set.** Blood's `v.icon` draws native SF Symbols on
+  Apple, file/app icons or emoji, and on Linux/Android falls back to a small built-in
+  Unicode map (`ui_icons.h`, about 90 SF-Symbol names → glyphs such as `×` and `◂`) — not
+  a polished cross-platform icon set. For consistent icons here we vendor the eight
+  Lucide icons we use (chevron-left/right, x, lightbulb, rotate-ccw, download,
+  layout-grid, puzzle) under the ISC License and rasterise them at build time with
+  `pkg/svg` into the same texture pipeline as the card symbols. Other open sets (Material
+  Symbols, Phosphor, Tabler) would work the same way with their own licenses.
 - **Few complete examples.** The `ui.android` docs and the 1,400-line test file are the
   main reference for the four export signatures; the API is discoverable from source, but
   there is no minimal end-to-end Android sample in the Blood repository.
@@ -432,6 +463,8 @@ under the MIT licence (see `app/android/BLOOD-LICENSE`); `app/android/host/nativ
 carries small local patches for safe-area insets and the auto-updater bridge (documented in
 `app/android/HOST_PATCH.md`). The web page shell (`web/static/`) and the Android updater
 Java shim (`app/android/java/`) are original code in this repo under the same MIT licence.
+The vendored icon geometry in `tools/icons/` and the generated `core/icon_masks.blood`
+are from [Lucide](https://lucide.dev) under the ISC License (see `third_party/lucide/LICENSE`).
 The app is built with Blood's `ui`, `ui.tokens`, `ui.android`, `motion`, `svg` (build-time
-mask generator) and `http` (Linux updater) packages, fetched at tag `v0.0.26` (pinned in
-`package.lock`).
+mask/icon generator) and `http` (Linux updater) packages, fetched at tag `v0.0.26`
+(pinned in `package.lock`).
