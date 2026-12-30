@@ -648,8 +648,8 @@ there has a few potholes worth knowing about.
 ## Licence and credits
 
 The game and app code in this repository are MIT licensed (see `LICENSE`).
-`app/android/host/`, `app/android/AndroidApp.h` and the `ui_host_abi*.h`, `ui_ime.h`,
-`ui_clips.h`, `ui_icons.h` and `mac/ui_types.h` headers are from
+`app/android/host/`, `app/android/AndroidApp.h` and the `ui_host_abi*.h`, `ui_clips.h`,
+`ui_icons.h` and `mac/ui_types.h` headers are from
 [anomalyco/blood](https://github.com/anomalyco/blood) under the MIT licence (see
 `app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
 carries small local patches for safe-area insets and the auto-updater bridge (documented in

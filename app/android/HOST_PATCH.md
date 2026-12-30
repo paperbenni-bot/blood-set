@@ -5,11 +5,12 @@ is vendored from Blood `pkg/ui` at tag `v0.0.28` (MIT, see `BLOOD-LICENSE`). Eve
 here is a delta over that upstream snapshot. Re-apply it when updating the vendored host.
 
 The `v0.0.28` refresh updated upstream `native_activity.c` (text field offsets and
-announcement exports), `image_store.h` (`UI_MAX_IMAGES`), `text_android.h`, `view_jni.inc`,
-`ui_clips.h`, `ui_host_abi.h`, `ui_host_abi_gen.h`, and added `a11y_announce.h` with
-`ui_ime.h`; the local patches below were re-applied on top. This app builds the
-NativeActivity host without `BLOOD_ANDROID_VIEW`, so the BloodView-only JNI methods and
-announcement queue are compiled out (`blood_ui_a11y_announce` returns 0).
+announcement exports), `image_store.h` (`UI_MAX_IMAGES`), `text_android.h`, `ui_clips.h`,
+`ui_host_abi.h`, and `ui_host_abi_gen.h`; the local patches below were re-applied on top.
+This app builds the NativeActivity host without `BLOOD_ANDROID_VIEW`, so the BloodView-only
+`view_jni.inc`, `a11y_announce.h`, and `ui_ime.h` are not vendored, and
+`blood_ui_a11y_announce` returns 0. Only files needed by the NativeActivity build are
+checked in.
 
 ## `host/native_activity.c`
 
