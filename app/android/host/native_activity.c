@@ -1375,6 +1375,48 @@ BLOOD_ANDROID_EXPORT uint64_t blood_android_update_install(uint64_t handle) {
     return ok ? 1uLL : 0uLL;
 }
 
+// Open the app website in the system browser via UpdateBridge.openUrl(Context, byte[]).
+BLOOD_ANDROID_EXPORT uint64_t blood_android_open_url(
+    uint64_t handle, const uint8_t *url, uint64_t len) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    bool ok = false;
+    ANativeActivity *activity = host->activity;
+    if (activity != NULL && activity->clazz != NULL && len <= 4096u) {
+        bool attached = false;
+        JNIEnv *env = blood_android_jni_env(activity, &attached);
+        if (env != NULL) {
+            jclass cls = blood_android_app_class(
+                env, activity->clazz, "io.github.paperbennibot.set.UpdateBridge");
+            if (cls != NULL) {
+                jmethodID method = (*env)->GetStaticMethodID(
+                    env, cls, "openUrl", "(Landroid/content/Context;[B)V");
+                if (!blood_android_jni_clear_exception(env) && method != NULL) {
+                    jbyteArray arr = (*env)->NewByteArray(env, (jsize)len);
+                    if (!blood_android_jni_clear_exception(env) && arr != NULL) {
+                        if (len > 0u) {
+                            (*env)->SetByteArrayRegion(
+                                env, arr, 0, (jsize)len, (const jbyte *)url);
+                        }
+                        if (!blood_android_jni_clear_exception(env)) {
+                            (*env)->CallStaticVoidMethod(env, cls, method, activity->clazz, arr);
+                            ok = !blood_android_jni_clear_exception(env);
+                        }
+                        (*env)->DeleteLocalRef(env, arr);
+                    }
+                }
+                (*env)->DeleteLocalRef(env, cls);
+            }
+            if (attached) {
+                JavaVM *vm = activity->vm;
+                if (vm != NULL) (void)(*vm)->DetachCurrentThread(vm);
+            }
+        }
+    }
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
 // Java UpdateBridge.nativeStatus(stage, tag), posted on the Android main thread and
 // forwarded by the exported Blood wrapper of the same JNI symbol.
 BLOOD_ANDROID_EXPORT void blood_android_update_status(

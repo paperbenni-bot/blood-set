@@ -41,6 +41,25 @@ fn hdivider(mut v: ui.View<Msg>, key: str) {
     v.decorative()
 }
 
+fn motion_in_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        fade_enter: true
+        enter_dy: 8.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+}
+
+fn screen_in_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 8.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+}
+
 // --- top bar and rolling clock --------------------------------------------
 
 fn clock_face(mut v: ui.View<Msg>, key: str, digit: u64, offset_faces: f32, fade: f32, ink: ui.Color) {
@@ -88,12 +107,14 @@ fn clock_cell(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.
     let cur = clock_digits(s.clock_secs)
     let prev = clock_digits(s.clock_prev_secs)
     let progress = clock_progress(s, now)
+    let time_penalty = s.penalty_start_ns != 0u64 && s.penalty_kind == PENALTY_TIME
+    let clock_ink = if time_penalty { col_salmon() } else { ink }
     v.col("time", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
         v.row("clock", ui.Box { w: .Hug, h: .Fixed(CLOCK_ROW_H), align: .Center, gap: 0.0 }) { mut v =>
             v.decorative()
             for i in 0..4u64 {
-                if i == 2u64 { clock_colon(mut v, ink) }
-                clock_wheel(mut v, "d$i", prev[i], cur[i], progress, ink)
+                if i == 2u64 { clock_colon(mut v, clock_ink) }
+                clock_wheel(mut v, "d$i", prev[i], cur[i], progress, clock_ink)
             }
         }
         let label_text = if limit_kind(s) == LIMIT_TIME { "LEFT" } else { "TIME" }
@@ -115,17 +136,23 @@ fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
 }
 
 fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
+    let top_st = motion_in_style(mut v)
     let menu_box = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.12))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.32))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.42))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
-    v.row("top", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 8.0, align: .Center }) { mut v =>
+    let points_penalty = s.penalty_start_ns != 0u64
+        && (s.penalty_kind == PENALTY_POINTS || s.penalty_kind == PENALTY_MISS)
+    let sets_ink = if points_penalty { col_salmon() } else { ink }
+    v.row("top", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 8.0, align: .Center, style: top_st }) { mut v =>
         v.row("menu", ui.Box {
             w: .Fixed(32.0), h: .Fixed(32.0), style: menu_box, align: .Center, justify: .Center
         }) { mut v =>
@@ -133,7 +160,7 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
             v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
         }
         v.row("stats", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, gap: 0.0 }) { mut v =>
-            stat_cell(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
+            stat_cell(mut v, "sets", "${s.game.sets}", "SETS", sets_ink, quiet)
             divider(mut v, "sep1")
             stat_cell(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
             divider(mut v, "sep2")
@@ -150,6 +177,10 @@ fn progress_bar(mut v: ui.View<Msg>, s: State, now: u64, vp: ui.Size) {
     let track_st = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.14))
         radius: 3.0
+        fade_enter: true
+        enter_dy: 4.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
     })
     let fill_st = v.style(ui.Style {
         bg: .Some(col_gold())
@@ -233,8 +264,9 @@ fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let multi_extra = if s.mode == MODE_MULTI { 44.0 } else { 0.0 }
     let ah = vp.h - GAME_CHROME_H - banner_extra - multi_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
+    let grid_st = motion_in_style(mut v)
     v.col("grid", ui.Box {
-        w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center
+        w: .Fill, h: .Fill, gap: g.gy, align: .Center, justify: .Center, style: grid_st
     }) { mut v =>
         for r in 0..g.rows {
             let first = r * g.cols
@@ -320,7 +352,8 @@ fn third_board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
     let ah = vp.h - GAME_CHROME_H - 166.0 - banner_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
-    v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center }) { mut v =>
+    let third_st = motion_in_style(mut v)
+    v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, style: third_st }) { mut v =>
         v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
             v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 12.0, align: .Center }) { mut v =>
                 given_card(mut v, s, "a", s.pair_a, given_w, given_h)
@@ -360,6 +393,8 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         bg: .Some(rgba(0xFF_FFFF, 0.13))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.20))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.27))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.38))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.48))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.26))
         radius: 16.0
@@ -378,7 +413,8 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+    let footer_st = motion_in_style(mut v)
+    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: footer_st }) { mut v =>
         v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
         v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
             v.row("hint", ui.Box {
@@ -519,6 +555,8 @@ fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
         bg: .Some(rgba(0xFF_FFFF, 0.12))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.32))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.42))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
@@ -538,12 +576,13 @@ fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
     let board = s.leaderboard.board(s.leaderboard_kind, s.leaderboard_value)
     let entries = board.entries
     let timed_board = s.leaderboard_kind == LIMIT_TIME
-    v.col("leaderboard", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Start }) { mut v =>
+    let screen_st = screen_in_style(mut v)
+    v.col("leaderboard", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Start, style: screen_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             v.row("back", ui.Box {
                 w: .Fixed(34.0), h: .Fixed(34.0), style: back_box, align: .Center, justify: .Center
             }) { mut v =>
-                v.on_click(Msg.BackHome)
+                v.on_click(Msg.Back)
                 v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
             }
             v.text_box("title", "Leaderboard", .Fill, .Hug, title_st)
@@ -866,8 +905,9 @@ fn players_strip(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     }
     let name_st = v.style(text_style(name_font, quiet))
     let score_st = v.style(text_style(font_center(14.5, ui.FACE_BOLD), ink))
+    let players_st = motion_in_style(mut v)
     v.row("players", ui.Box {
-        w: .Fill, h: .Fixed(34.0), gap: 0.0, align: .Center, justify: .SpaceBetween
+        w: .Fill, h: .Fixed(34.0), gap: 0.0, align: .Center, justify: .SpaceBetween, style: players_st
     }) { mut v =>
         for i in 0..s.players.len() {
             if i > 0u64 { divider(mut v, "psep$i") }
@@ -963,6 +1003,8 @@ fn limit_chip(mut v: ui.View<Msg>, key: str, label: str, selected: bool, move ms
         bg: .Some(if selected { col_gold() } else { rgba(0xFF_FFFF, 0.10) })
         hover_bg: .Some(if selected { col_gold_hover() } else { rgba(0xFF_FFFF, 0.17) })
         pressed_bg: .Some(if selected { col_gold_pressed() } else { rgba(0xFF_FFFF, 0.24) })
+        hover_border: .Some(if selected { col_gold_hover() } else { rgba(0xFF_FFFF, 0.34) })
+        pressed_border: .Some(if selected { col_gold_pressed() } else { rgba(0xFF_FFFF, 0.46) })
         border_w: 1.0
         border: .Some(if selected { col_gold() } else { rgba(0xFF_FFFF, 0.22) })
         radius: 11.0
@@ -1020,6 +1062,8 @@ fn options_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color)
         bg: .Some(rgba(0xFF_FFFF, 0.12))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.32))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.42))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
@@ -1047,12 +1091,13 @@ fn options_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color)
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    v.col("options", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start }) { mut v =>
+    let screen_st = screen_in_style(mut v)
+    v.col("options", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start, style: screen_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             v.row("back", ui.Box {
                 w: .Fixed(34.0), h: .Fixed(34.0), style: back_box, align: .Center, justify: .Center
             }) { mut v =>
-                v.on_click(Msg.BackHome)
+                v.on_click(Msg.Back)
                 v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
             }
             v.text_box("title", title_text, .Fill, .Hug, title_st)
@@ -1088,6 +1133,8 @@ fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         bg: .Some(rgba(0xFF_FFFF, 0.12))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
         pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        hover_border: .Some(rgba(0xFF_FFFF, 0.32))
+        pressed_border: .Some(rgba(0xFF_FFFF, 0.42))
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
@@ -1135,12 +1182,13 @@ fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    v.col("setup", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+    let screen_st = screen_in_style(mut v)
+    v.col("setup", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start, style: screen_st }) { mut v =>
         v.row("setup_header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             v.row("back", ui.Box {
                 w: .Fixed(32.0), h: .Fixed(32.0), style: back_box, align: .Center, justify: .Center
             }) { mut v =>
-                v.on_click(Msg.BackHome)
+                v.on_click(Msg.Back)
                 v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
             }
             v.text_box("title", "Players", .Fill, .Hug, title_style)
@@ -1226,27 +1274,50 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         radius: 7.0
         pad: ui.Insets.xy(8.0, 4.5)
     })
-    let mode_title = v.style(text_style(font(18.0, ui.FACE_BOLD), ink))
-    let mode_detail = v.style(text_style(font(13.0, ui.FACE_MEDIUM), quiet))
+    let mode_title = v.style(ui.Style {
+        inherit_hover: true
+        font: font(18.0, ui.FACE_BOLD)
+        color: .Some(ink)
+        hover_color: .Some(col_mint())
+    })
+    let mode_detail = v.style(ui.Style {
+        inherit_hover: true
+        font: font(13.0, ui.FACE_MEDIUM)
+        color: .Some(quiet)
+        hover_color: .Some(ink)
+    })
     let row_style = v.style(ui.Style {
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.06))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.11))
-        radius: 14.0
+        pressed_opacity: .Some(0.68)
+        radius: 12.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
-    let action_label = v.style(text_style(font_center(13.0, ui.FACE_SEMIBOLD), ink))
+    let action_label = v.style(ui.Style {
+        inherit_hover: true
+        font: font_center(13.0, ui.FACE_SEMIBOLD)
+        color: .Some(ink)
+        hover_color: .Some(col_mint())
+    })
     let action_style = v.style(ui.Style {
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.07))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.12))
+        pressed_opacity: .Some(0.68)
         radius: 10.0
         opacity: if s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING { 0.65 } else { 1.0 }
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
     let check_text = if s.update_stage == UPDATE_CHECKING { "Checking…" } else { "Check for updates" }
-    let version_st = v.style(text_style(font_center(12.0, ui.FACE_MEDIUM), quiet))
-    v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 0.0, align: .Start, justify: .Start }) { mut v =>
+    let version_st = v.style(ui.Style {
+        inherit_hover: true
+        font: font_center(12.0, ui.FACE_MEDIUM)
+        color: .Some(quiet)
+        hover_color: .Some(col_mint())
+    })
+    let version_box = v.style(ui.Style {
+        pressed_opacity: .Some(0.68)
+        radius: 10.0
+    })
+    let screen_st = screen_in_style(mut v)
+    v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 0.0, align: .Start, justify: .Start, style: screen_st }) { mut v =>
         v.row("brand", ui.Box {
             w: .Fill, h: .Hug, gap: 10.0, align: .Center,
             pad: ui.Insets { left: 4.0, top: 6.0, right: 4.0, bottom: 10.0 }
@@ -1315,7 +1386,66 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
         }
-        v.text_box("version", "Version ${APP_VERSION}", .Fill, .Hug, version_st)
+        v.row("version", ui.Box {
+            w: .Fill, h: .Fixed(34.0), style: version_box, align: .Center, justify: .Center
+        }) { mut v =>
+            v.on_click(Msg.OpenWebsite)
+            v.text("l", "Version ${APP_VERSION}", version_st)
+        }
+    }
+}
+
+fn penalty_overlay(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color) {
+    if s.penalty_kind == PENALTY_NONE || s.penalty_start_ns == 0u64 { return }
+    let elapsed = if now > s.penalty_start_ns { now - s.penalty_start_ns } else { 0u64 }
+    let dt = elapsed.to_f32() / 1_000_000_000.0
+    let total = PENALTY_ANIM_NS.to_f32() / 1_000_000_000.0
+    let t = std.num.min<f32>(1.0, dt / total)
+    let pop = motion.sample(motion.POP.enter, 0.55, 0.0, 1.0, dt).x
+    let fade_in = std.num.min<f32>(1.0, dt / 0.08)
+    let fade_out = if t > 0.68 { std.num.max<f32>(0.0, (1.0 - t) / 0.32) } else { 1.0 }
+    let opacity = std.num.min<f32>(fade_in, fade_out)
+    let base_y = 12.0 + s.safe_top + 58.0 + (if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 })
+    let eased = 1.0 - (1.0 - t) * (1.0 - t)
+    let top_pad = base_y + 8.0 - 16.0 * eased
+    let is_time = s.penalty_kind == PENALTY_TIME
+    let is_points = s.penalty_kind == PENALTY_POINTS
+    let label = if is_time {
+        "−${s.penalty_value}s"
+    } else if is_points {
+        "−${s.penalty_value}"
+    } else {
+        "MISS"
+    }
+    let tag = if is_time { "TIME" } else if is_points { "POINT" } else { "WRONG SET" }
+    let badge_st = v.style(ui.Style {
+        bg: .Some(rgba(0x53221E, 0.96))
+        border_w: 1.5
+        border: .Some(col_salmon())
+        radius: 18.0
+        shadow_blur: 18.0
+        shadow_dy: 6.0
+        shadow_alpha: 0.35
+        scale: pop
+        opacity
+    })
+    let big_st = v.style(text_style(font_center(22.0, ui.FACE_BOLD), ink))
+    let tag_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.0, ui.FACE_BOLD, .Center)
+    }
+    let tag_st = v.style(text_style(tag_font, col_salmon()))
+    v.col("penalty_fx", ui.Box {
+        w: .Fill, h: .Hug, align: .Center, justify: .Start,
+        pad: ui.Insets { left: 0.0, top: top_pad, right: 0.0, bottom: 0.0 }
+    }) { mut v =>
+        v.row("badge", ui.Box {
+            w: .Hug, h: .Hug, style: badge_st, align: .Center, justify: .Center, gap: 7.0,
+            pad: ui.Insets.xy(15.0, 7.0)
+        }) { mut v =>
+            v.text("v", label, big_st)
+            v.text("l", tag, tag_st)
+        }
     }
 }
 
@@ -1334,7 +1464,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
         }
         if s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD {
-            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.BackHome)
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back)
         }
         v.col("main", ui.Box {
             w: .Fill
@@ -1371,6 +1501,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
                 footer(mut v, s, ink, quiet)
             }
+        }
+        if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing {
+            penalty_overlay(mut v, s, now, ink)
         }
         if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Finished
             && !s.attribution_pending {

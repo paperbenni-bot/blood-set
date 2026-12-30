@@ -3,7 +3,9 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.10.0"
+pub const APP_VERSION: str = "0.11.0"
+
+pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -65,6 +67,15 @@ pub const CLOCK_ANIM_NS: u64 = 320_000_000u64
 
 pub const MSG_PICK: u64 = 0u64
 
+/// Solo mistake penalties: timed rounds lose time; count-limited rounds lose a point.
+pub const PENALTY_NONE: u64 = 0u64
+pub const PENALTY_TIME: u64 = 1u64
+pub const PENALTY_POINTS: u64 = 2u64
+pub const PENALTY_MISS: u64 = 3u64
+pub const TIME_PENALTY_SECS: u64 = 5u64
+pub const PENALTY_ANIM_NS: u64 = 900_000_000u64
+const PENALTY_FRAME_MS: i64 = 16
+
 @derive(Eq, Show)
 pub enum Msg {
     Pick(u64)
@@ -78,7 +89,8 @@ pub enum Msg {
     StartMode(u64)
     SetLimit { kind: u64, value: u64 }
     StartMultiGame
-    BackHome
+    Back
+    OpenWebsite
     SetPlayerName { id: u64, value: str }
     AddPlayer
     RemovePlayer(u64)
@@ -90,6 +102,7 @@ pub enum Msg {
     ClearHint(u64)
     Tick(u64)
     ClockFrame(u64)
+    PenaltyFrame(u64)
     DismissUpdate
     InstallUpdate
     CheckUpdate
@@ -126,6 +139,10 @@ pub struct State {
     pub game_no: u64 = 1u64
     /// Home menu (`SCREEN_HOME`) or an active game screen (`SCREEN_GAME`).
     pub screen: u64 = SCREEN_GAME
+    /// Back stack for screen navigation (options, setup, leaderboard).
+    pub nav_stack: Vec<u64> = []
+    /// Set by tapping the home version label; the platform host opens `APP_URL` and clears it.
+    pub open_url_requested: bool = false
     /// Mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`, `MODE_MULTI`).
     pub mode: u64 = MODE_FULL
     /// Per-mode round length preferences, set on the options/setup screen before a game.
@@ -137,6 +154,12 @@ pub struct State {
     pub multi_limit_value: u64 = FULL_CARDS_81
     /// Why the current round ended (`END_NONE` while playing).
     pub end_reason: u64 = END_NONE
+    /// Solo mistake penalty state: extra elapsed time (timed rounds) and the popup animation.
+    pub penalty_ns: u64 = 0u64
+    pub penalty_kind: u64 = PENALTY_NONE
+    pub penalty_value: u64 = 0u64
+    pub penalty_start_ns: u64 = 0u64
+    pub penalty_no: u64 = 0u64
     /// Local Find-the-third top-10 boards, split by round-length format.
     pub leaderboard: Leaderboard = Leaderboard {}
     /// Format currently shown on the leaderboard screen.
@@ -274,17 +297,28 @@ pub fn limit_time_ns(s: State) -> u64 {
     if limit_kind(s) == LIMIT_TIME { limit_value(s) * 1_000_000_000u64 } else { 0u64 }
 }
 
+/// Move to another screen, remembering the current one for Back.
+fn navigate(mut s: State, target: u64) {
+    if s.screen != target {
+        s.nav_stack.push(s.screen)
+        s.screen = target
+    }
+    s.confirm = CONFIRM_NONE
+}
+
 /// Open the pre-game options screen for Full game / Find the third.
 pub fn State.open_options(mut s: State, mode: u64) {
     s.mode = if mode == MODE_FIND_THIRD { MODE_FIND_THIRD } else { MODE_FULL }
-    s.screen = SCREEN_OPTIONS
-    s.confirm = CONFIRM_NONE
+    navigate(mut s, SCREEN_OPTIONS)
     s.attribution_pending = false
     s.attribution_wait = false
     s.attribution_mistake = false
 }
 
 pub fn State.open_leaderboard(mut s: State, kind: u64, value: u64) {
+    if s.screen != SCREEN_LEADERBOARD {
+        s.nav_stack.push(s.screen)
+    }
     s.screen = SCREEN_LEADERBOARD
     s.confirm = CONFIRM_NONE
     if valid_limit(MODE_FIND_THIRD, kind, value) {
@@ -316,8 +350,7 @@ fn ensure_players(mut s: State) {
 /// Open the multiplayer roster screen from the home menu.
 pub fn State.open_setup(mut s: State) {
     s.mode = MODE_MULTI
-    s.screen = SCREEN_SETUP
-    s.confirm = CONFIRM_NONE
+    navigate(mut s, SCREEN_SETUP)
     s.attribution_pending = false
     s.attribution_wait = false
     s.attribution_mistake = false
@@ -336,6 +369,7 @@ fn start_multi(mut s: State, seed: u64) {
     }
     s.mode = MODE_MULTI
     s.screen = SCREEN_GAME
+    s.nav_stack.clear()
     reset(mut s, seed)
 }
 
@@ -360,6 +394,11 @@ fn reset(mut s: State, seed: u64) {
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
+    s.penalty_ns = 0u64
+    s.penalty_kind = PENALTY_NONE
+    s.penalty_value = 0u64
+    s.penalty_start_ns = 0u64
+    s.penalty_no += 1u64
     let active_kind = limit_kind(s)
     let active_value = limit_value(s)
     s.score_kind = active_kind
@@ -502,6 +541,7 @@ pub fn set_player_name(mut s: State, id: u64, bytes: [u8]) {
 pub fn State.start_mode(mut s: State, mode: u64, seed: u64) {
     s.mode = if mode == MODE_FIND_THIRD { MODE_FIND_THIRD } else { MODE_FULL }
     s.screen = SCREEN_GAME
+    s.nav_stack.clear()
     reset(mut s, seed)
 }
 
@@ -513,9 +553,45 @@ pub fn State.tick_due(s: State) -> Option<u64> {
     if game_active || update_active || menu_poll { .Some(s.game_no) } else { .None }
 }
 
+/// Wall-clock time since the round started plus any solo time penalties, even after finishing.
+pub fn live_elapsed_ns(s: State, now: u64) -> u64 {
+    let base = if now > s.started_ns { now - s.started_ns } else { 0u64 }
+    std.u64.saturating_add(base, s.penalty_ns)
+}
+
 pub fn elapsed_ns(s: State, now_ns: u64) -> u64 {
     if s.game.phase == setgame.Phase.Finished { return s.elapsed_ns }
-    if now_ns > s.started_ns { now_ns - s.started_ns } else { 0u64 }
+    live_elapsed_ns(s, now_ns)
+}
+
+/// Apply the solo-mode mistake penalty: timed rounds lose 5 seconds, count-limited rounds
+/// lose one point (or show MISS when the score is already zero). Returns true when a
+/// penalty animation was started.
+fn apply_solo_penalty(mut s: State, now: u64) -> bool {
+    if s.mode == MODE_MULTI { return false }
+    s.penalty_start_ns = now
+    s.penalty_no += 1u64
+    if limit_kind(s) == LIMIT_TIME {
+        let limit = limit_time_ns(s)
+        let elapsed = live_elapsed_ns(s, now)
+        let left = if limit > elapsed { limit - elapsed } else { 0u64 }
+        let cut = std.num.min<u64>(TIME_PENALTY_SECS * 1_000_000_000u64, left)
+        s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+        s.penalty_kind = PENALTY_TIME
+        s.penalty_value = TIME_PENALTY_SECS
+        let _ = check_time_limit(mut s, now)
+        true
+    } else {
+        if s.game.sets > 0u64 {
+            s.game.sets -= 1u64
+            s.penalty_kind = PENALTY_POINTS
+            s.penalty_value = 1u64
+        } else {
+            s.penalty_kind = PENALTY_MISS
+            s.penalty_value = 0u64
+        }
+        true
+    }
 }
 
 /// Seconds shown in the top-bar clock: remaining time for timed rounds (rounded up,
@@ -595,8 +671,13 @@ pub fn eliminated_count(s: State) -> u64 {
 }
 
 fn leave_home(mut s: State) {
+    s.nav_stack.clear()
     s.screen = SCREEN_HOME
     s.confirm = CONFIRM_NONE
+    s.penalty_start_ns = 0u64
+    s.penalty_kind = PENALTY_NONE
+    s.penalty_value = 0u64
+    s.penalty_no += 1u64
     s.clock_start_ns = 0u64
     s.clock_anim_no += 1u64
     s.game_no += 1u64
@@ -649,7 +730,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.hint_stage = 0u64
                     s.hint_no += 1u64
                     if s.game.phase == setgame.Phase.Finished {
-                        s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
+                        s.elapsed_ns = live_elapsed_ns(s, now_ns())
                         if s.end_reason == END_NONE { s.end_reason = END_DECK }
                     }
                     let dealt = s.game.board.len() > before
@@ -676,6 +757,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         s.attribution_wait = true
                         cmds.after(std.time.millis(MISTAKE_ANIM_MS), Msg.ShowMistakeAttribution(s.error_no))
                     } else {
+                        let now = now_ns()
+                        let _ = apply_solo_penalty(mut s, now)
+                        cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
                         cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
                     }
                 }
@@ -695,7 +779,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.hint_no += 1u64
                 let done = limit_kind(s) == LIMIT_CARDS && s.game.sets >= limit_value(s)
                 if done {
-                    s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
+                    s.elapsed_ns = live_elapsed_ns(s, now_ns())
                     finish_find_third(mut s, END_PUZZLES)
                     s.flash = FLASH_NONE
                 } else {
@@ -709,6 +793,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.error = true
                 s.chosen_wrong = idx.to_i64()
                 s.error_no += 1u64
+                let now = now_ns()
+                let _ = apply_solo_penalty(mut s, now)
+                cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(s.penalty_no))
                 cmds.after(std.time.millis(ERROR_MS), Msg.ClearError(s.error_no))
             }
         }
@@ -773,10 +860,17 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
             }
         }
-        .BackHome => {
-            if s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD {
-                s.screen = SCREEN_HOME
-                s.confirm = CONFIRM_NONE
+        .Back => {
+            let target = SCREEN_HOME
+            if s.nav_stack.len() > 0u64 {
+                target = s.nav_stack.pop() ?? SCREEN_HOME
+            }
+            s.screen = target
+            s.confirm = CONFIRM_NONE
+        }
+        .OpenWebsite => {
+            if s.screen == SCREEN_HOME {
+                s.open_url_requested = true
             }
         }
         .OpenLeaderboard => {
@@ -959,6 +1053,18 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 }
             }
         }
+        .PenaltyFrame(no) => {
+            if no == s.penalty_no && s.penalty_start_ns != 0u64 {
+                let now = now_ns()
+                if now < std.u64.saturating_add(s.penalty_start_ns, PENALTY_ANIM_NS) {
+                    cmds.after(std.time.millis(PENALTY_FRAME_MS), Msg.PenaltyFrame(no))
+                } else {
+                    s.penalty_start_ns = 0u64
+                    s.penalty_kind = PENALTY_NONE
+                    s.penalty_value = 0u64
+                }
+            }
+        }
         .CheckUpdate => {
             if s.update_stage != UPDATE_CHECKING && s.update_stage != UPDATE_DOWNLOADING {
                 s.update_stage = UPDATE_CHECKING
@@ -1044,6 +1150,17 @@ pub fn demo_state(seed: u64, name: str) -> State {
         s.clock_secs = 37u64
         s.clock_prev_secs = 37u64
         finish_find_third(mut s, END_TIME)
+        return s
+    }
+    if name == "penalty" {
+        let s = State.new(seed)
+        s.start_mode(MODE_FIND_THIRD, seed)
+        s.game.sets = 4u64
+        let wrong = if s.answer_idx == 0u64 { 1u64 } else { 0u64 }
+        let cmds = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .PickOption(wrong), move cmds)
+        // Start the popup part-way through its 900 ms life so screenshots catch the pop.
+        s.penalty_start_ns = std.u64.saturating_sub(std.perf.now_ns(), 150_000_000u64)
         return s
     }
     if name == "third" || name == "third_hint" {
@@ -1186,7 +1303,12 @@ pub fn restore(bytes: [u8]) -> State {
     restored.update_poll_no += 1u64
     restored.poll_updates = false
     restored.profile_dirty = false
+    restored.open_url_requested = false
     restored.confirm = CONFIRM_NONE
+    restored.penalty_start_ns = 0u64
+    restored.penalty_kind = PENALTY_NONE
+    restored.penalty_value = 0u64
+    restored.penalty_no += 1u64
     if restored.attribution_wait {
         restored.attribution_wait = false
         restored.attribution_pending = true

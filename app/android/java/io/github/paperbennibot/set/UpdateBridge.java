@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -37,7 +38,7 @@ import org.json.JSONObject;
  * Small Android host shim for the updater. It checks the GitHub releases API in the
  * background, downloads the signed APK into the app cache and hands it to
  * PackageInstaller. All game/UI code stays in Blood; this class only does the
- * platform network and package-manager work Blood cannot do on Android.
+ * platform network, package-manager and browser-intent work Blood cannot do on Android.
  */
 public final class UpdateBridge {
     public static final int STAGE_NONE = 0;
@@ -62,6 +63,19 @@ public final class UpdateBridge {
     }
 
     private UpdateBridge() {
+    }
+
+    /** Open a URL in the system browser (home-screen version link). */
+    public static void openUrl(Context context, byte[] urlBytes) {
+        try {
+            if (context == null || urlBytes == null) return;
+            String url = new String(urlBytes, StandardCharsets.UTF_8);
+            if (url.isEmpty()) return;
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.getApplicationContext().startActivity(intent);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static native void nativeStatus(int stage, String tag);

@@ -115,6 +115,9 @@ manifest components are Java classes; upstream should generate/precompile that b
 - `UpdateReceiver.java`: receives the PackageInstaller session status; starts the system's
   pending-user-action install confirmation or reports failure to the Blood app via native
   status.
+- `UpdateBridge.java` also answers `openUrl(Context, byte[])` for the home version label;
+  `blood_android_open_url(handle, url, len)` (exported through `AndroidLinkHost` in
+  `app/main.blood`) calls it to launch `Intent.ACTION_VIEW` in the system browser.
 - `ImeBridge.java`: hidden `BridgeEditText`/`InputConnection` bridge described above.
 - `AndroidManifest.xml`: `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions, the
   non-exported `UpdateReceiver`, and `classes.dex` packaged by `scripts/build-apk.sh`

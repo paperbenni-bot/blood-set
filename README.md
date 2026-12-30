@@ -13,7 +13,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.10.0. The game rules and UI are covered by 48 host tests (`blood test`), CI
+> Status: v0.11.0. The game rules and UI are covered by 51 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -22,7 +22,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/home.png" width="30%" alt="Home menu with Full game, Find the third, Multiplayer, Leaderboard and Check for updates">
+  <img src="screenshots/home.png" width="30%" alt="Home list with Full game, Find the third, Multiplayer, Leaderboard, Check for updates and tappable Version link">
   &nbsp;
   <img src="screenshots/options.png" width="30%" alt="Game options: choose a time limit or card/puzzle count before starting">
   &nbsp;
@@ -62,7 +62,7 @@ These renders come from the native Linux build of the same `setui` screen
 layout and drawing code that ships in the Android APK. The states are produced by
 `--demo <state>` through the same update/pick code (`home`, `options`, `options_third`,
 `leaderboard`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `fresh`, `third`,
-`third_hint`, `third_over`, `picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
+`third_hint`, `third_over`, `penalty`, `picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
 
 ## What it does
 
@@ -84,8 +84,11 @@ layout and drawing code that ships in the Android APK. The states are produced b
   fresh pair, wrong picks count a miss and clear, and the round ends at the chosen puzzle
   or time limit) and **Multiplayer** (local shared-table play, below). The home menu also
   links to the saved **Leaderboard** and the manual update check, and shows the installed
-  **Version** at the bottom so a missing update is obvious. It is a plain list with
-  separators rather than a stack of boxed cards.
+  **Version** at the bottom so a missing update is obvious. Tapping the version opens the
+  app website (`https://paperbenni-bot.github.io/blood-set/`) in the system browser. It is
+  a plain list with separators rather than a stack of boxed cards; hovering brightens the
+  row text instead of painting a box, and holding a row fades it slightly instead of
+  drawing an outline.
 - **Per-format Find-the-third top 10 leaderboards.** Each round-length format (2, 5 or
   10 minutes; 10, 20 or 30 puzzles) has its own independent top 10, so timed and
   puzzle-count scores are never compared. Scores are correct answers, with fewer misses
@@ -127,11 +130,13 @@ layout and drawing code that ships in the Android APK. The states are produced b
   vertical padding so the blood-drawn caret is text-height instead of field-height. The
   activity uses `adjustResize`. This exists because the vendored `NativeActivity` host
   has no `InputConnection` of its own.
-- **Leaving asks too.** The back/menu button in the game (and system Back / Escape on
-  Android and Linux) opens the same kind of confirmation, “Leave this game?” with Stay /
-  Leave, so an in-progress round is never discarded silently. A finished game has no
-  progress to lose, so Back from the game-over panel returns to the menu directly. On the
-  home menu, unhandled system Back exits the app.
+- **Back navigation follows where you came from.** Options, setup and leaderboard pushes
+  are kept on a small navigation stack in `State`: opening the leaderboard from the
+  Find-the-third options screen and pressing Back returns to those options; opening it
+  from a finished game returns to the game-over panel; only then does Back return home.
+  The header back buttons and system Back / Escape use the same stack. In a game, the
+  back/menu button still opens the “Leave this game?” confirmation (Stay / Leave); a
+  finished game leaves directly. On the home menu, unhandled system Back exits the app.
 - **Compact top bar and progress bar.** In-game there is no persistent title header: one
   slim row has the menu button and four stats separated by thin dividers instead of
   individual chips/cards, with a thin full-width progress bar directly below it (timed
@@ -142,6 +147,16 @@ layout and drawing code that ships in the Android APK. The states are produced b
   from below with a soft edge fade) and settles with an ease-out curve; reduced-motion
   snaps the values. Timed rounds count down (`LEFT`) from the chosen limit, while
   count-limited rounds show elapsed time (`TIME`).
+- **Solo mistake penalties and attention pop.** In Find the third and solo Full game,
+  a wrong answer is no longer only a miss:
+  - **Timed rounds lose 5 seconds** from the countdown (rounded clock digits, progress
+    bar and `LEFT` clock color react; the penalty can end the round if under 5 s remained).
+  - **Count-limited rounds lose 1 point** from the solved/set count (or show `MISS` when
+    it is already zero) and tick the misses counter as before.
+  - A dark red badge pops in near the top with a spring overshoot (`motion.POP`), floats
+    up slightly and fades out over 0.9 s while the affected stat turns salmon. It is an
+    overlay in the root stack, so cards and buttons do not move at all. Multiplayer keeps
+    its existing `-1` attribution flow.
 - **In-game feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
   three extra cards were dealt).
@@ -153,6 +168,13 @@ layout and drawing code that ships in the Android APK. The states are produced b
   section in a bordered card; the game-over stats use a separator row too. Duplicate copy
   (home subtitle, repeated score prompts, setup/length summaries and “how it works”
   cards) was removed, and em dashes were replaced with normal punctuation in UI text.
+  Button hover borders now brighten with their fills instead of leaving a mismatched
+  outline.
+- **Screen transitions.** Blood’s `pkg/ui` provides declarative screen/element motion
+  (`fade_enter`/`fade_exit`, `enter_dy`, spring `transition`, `motion` tokens) rather
+  than a navigation framework. Screen roots now fade/slide in with a settle spring and
+  leave fading exit ghosts when switching; game chrome/cards use the same entrance
+  motion. The navigation stack itself is ours, not Blood’s.
 - **Hints nudge instead of solving.** In **Full game** hints are progressive: the first
   press outlines just one card of a set (status: “one blue card is part of a set”), the
   second press adds the second card, and the third press reveals the set — the hint level
@@ -240,10 +262,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.10.0",
-  "versionCode": 12,
-  "tag": "v0.10.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.10.0",
+  "version": "0.11.0",
+  "versionCode": 13,
+  "tag": "v0.11.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.11.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -277,7 +299,7 @@ core/                    set_core — pure Blood, no FFI, host-testable
   icons.blood            Lucide icon slots, tints and mask -> texture upload
   icon_masks.blood       generated by tools/icons: 14 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
-  ui_tests.blood         32 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         35 headless UI tests (real scene, fake shell + text)
   updater_tests.blood    3 updater/version tests
 tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
 tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
@@ -343,7 +365,7 @@ file can be deleted or replaced with Blood code:
 | Java shim | Why it exists | Upstream issues to resolve |
 |---|---|---|
 | `ImeBridge.java` | `NativeActivity` has no `InputConnection`; a hidden 1×1 `EditText` streams text and selection to the focused Blood field. | **#10579** (NativeActivity fields lack text editing/paste/selection/InputConnection); related **#8428** (surrounding-text IME) and **#10704** (hardware keyboard layouts). The clean replacement is Blood’s own `BloodView` + `ui.android.Editor` path, which needs **#12097** (end-to-end example), **#5894** (link the Android host from the package) and benefits from **#5893** (Android `Ffi` testing). |
-| `UpdateBridge.java`, `UpdateReceiver.java` | GitHub release check/download plus `PackageInstaller` session and a manifest `BroadcastReceiver` for the Android updater. | **#5895** (generated thin Android component classes with native entry points, so the receiver/updater glue is Blood-backed), **#12319** (first-party OS service bindings; `PackageInstaller` is not listed there yet), and **#5756** (precompiled bridge DEX + native APK signing to drop the JDK/`d8` build dependency). Blood’s `pkg/http` could cover the network/download part, but `PackageInstaller` still needs a platform bridge. |
+| `UpdateBridge.java`, `UpdateReceiver.java` | GitHub release check/download plus `PackageInstaller` session and a manifest `BroadcastReceiver` for the Android updater, and `Intent.ACTION_VIEW` for the website link. | **#5895** (generated thin Android component classes with native entry points, so the receiver/updater glue is Blood-backed), **#12319** (first-party OS service bindings; `PackageInstaller` is not listed there yet), and **#5756** (precompiled bridge DEX + native APK signing to drop the JDK/`d8` build dependency). Blood’s `pkg/http` could cover the network/download part, but `PackageInstaller` still needs a platform bridge. |
 
 Notes:
 
@@ -410,7 +432,7 @@ WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (48 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (51 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -428,7 +450,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.10.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.11.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -464,7 +486,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 48 tests, all on the host, no Android tools or GPU needed
+blood test     # 51 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -479,7 +501,8 @@ SVGs, checks the update banner/install/dismiss flow and that selecting a card an
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
 progressive-hint/correct flow, the round-length option screens and card/time limits, the
 Find-the-third top-10 prompt and saved score, per-format leaderboard isolation and
-profile round-trip, countdown clock and progress helpers, home version label, the
+profile round-trip, countdown clock and progress helpers, home version link, the
+navigation stack back paths, solo time/point penalties and penalty overlay, the
 full-game 1→2→3 card hint stages, the New Game and Leave confirmation cancel/confirm
 paths (including Escape/Back), the multiplayer setup (add/remove/edit player fields,
 start), who-found/wrong-triple attribution (full-screen zone grid, corner taps, the

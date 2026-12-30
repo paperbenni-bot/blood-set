@@ -412,6 +412,10 @@ test "home menu starts the full game or find-the-third and returns home" {
     let home_root = ui.key("root").child("main").child("home")
     assert center_of(w, home_root.child("version")) is .Some(_)
     assert center_of(w, home_root.child("subtitle")) is .None
+    let .Some((vx, vy)) = center_of(w, home_root.child("version")) else { assert false; return }
+    tap(mut w, mut st, vx, vy)
+    assert st.open_url_requested
+    st.open_url_requested = false
     let modes = home_root.child("modes")
     let full = modes.child("mode_full")
     let third = modes.child("mode_third")
@@ -1076,6 +1080,11 @@ test "find-the-third round limit asks for a top-10 name and saves the score" {
     let back = lb_screen.child("header").child("back")
     let .Some((bx, by)) = center_of(w, back) else { assert false; return }
     tap(mut w, mut st, bx, by)
+    // Back from the leaderboard returns to the finished game and its game-over panel.
+    assert st.screen == setui.SCREEN_GAME && st.game.phase == setgame.Phase.Finished
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert center_of(w, ui.key("root").child("over").child("panel")) is .Some(_)
+    w.input_with(mut st, ui.Input.Key { key: .Escape }, setui.draw, setui.on)
     assert st.screen == setui.SCREEN_HOME
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     assert center_of(w, ui.key("root").child("main").child("home").child("version")) is .Some(_)
@@ -1148,4 +1157,191 @@ test "timed rounds count down and progress bars reflect round progress" {
     assert pp > 0.24 && pp < 0.26
     puzzles.game.sets = 20u64
     assert setui.round_progress(puzzles, 0u64) == 1.0
+}
+
+
+test "back navigation follows the screen stack" {
+    let st = setui.State.new_home(111u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let home = ui.key("root").child("main").child("home")
+    let .Some((tx, ty)) = center_of(w, home.child("modes").child("mode_third")) else { assert false; return }
+    tap(mut w, mut st, tx, ty)
+    assert st.screen == setui.SCREEN_OPTIONS && st.mode == setui.MODE_FIND_THIRD
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let opts = ui.key("root").child("main").child("options")
+    let .Some((sx, sy)) = center_of(w, opts.child("header").child("scores")) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.screen == setui.SCREEN_LEADERBOARD
+    assert st.leaderboard_kind == setui.LIMIT_CARDS && st.leaderboard_value == setui.THIRD_PUZZLES_20
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let lb = ui.key("root").child("main").child("leaderboard")
+    let .Some((bx, by)) = center_of(w, lb.child("header").child("back")) else { assert false; return }
+    tap(mut w, mut st, bx, by)
+    assert st.screen == setui.SCREEN_OPTIONS && st.mode == setui.MODE_FIND_THIRD
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((ox, oy)) = center_of(w, opts.child("header").child("back")) else { assert false; return }
+    tap(mut w, mut st, ox, oy)
+    assert st.screen == setui.SCREEN_HOME
+    // Multiplayer setup back returns home; Escape on options also pops.
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((mx, my)) = center_of(w, home.child("modes").child("mode_multi")) else { assert false; return }
+    tap(mut w, mut st, mx, my)
+    assert st.screen == setui.SCREEN_SETUP
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let setup = ui.key("root").child("main").child("setup")
+    let .Some((sbx, sby)) = center_of(w, setup.child("setup_header").child("back")) else { assert false; return }
+    tap(mut w, mut st, sbx, sby)
+    assert st.screen == setui.SCREEN_HOME
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((fx, fy)) = center_of(w, home.child("modes").child("mode_full")) else { assert false; return }
+    tap(mut w, mut st, fx, fy)
+    assert st.screen == setui.SCREEN_OPTIONS
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    w.input_with(mut st, ui.Input.Key { key: .Escape }, setui.draw, setui.on)
+    assert st.screen == setui.SCREEN_HOME
+    // Finished Find-the-third -> leaderboard -> back -> game over -> back home.
+    let s2 = setui.State.new_home(112u64)
+    let a = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .OpenMode(setui.MODE_FIND_THIRD), move a)
+    let b = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move b)
+    let c = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .StartMode(setui.MODE_FIND_THIRD), move c)
+    s2.game.sets = 4u64
+    s2.started_ns = 0u64
+    assert setui.check_time_limit(mut s2, 121_000_000_000u64)
+    let d = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .OpenLeaderboard, move d)
+    assert s2.screen == setui.SCREEN_LEADERBOARD
+    assert s2.leaderboard_kind == setui.LIMIT_TIME && s2.leaderboard_value == setui.LIMIT_TIME_2_MIN
+    let e = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .Back, move e)
+    assert s2.screen == setui.SCREEN_GAME && s2.game.phase == setgame.Phase.Finished
+    let f = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut s2, .AskLeaveGame, move f)
+    assert s2.screen == setui.SCREEN_HOME
+}
+
+test "solo mistakes cost time in timed rounds and points otherwise" {
+    // Timed Find the third: wrong answer deducts 5 s from the countdown.
+    let t = setui.State.new(121u64)
+    t.open_options(setui.MODE_FIND_THIRD)
+    let c0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut t, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move c0)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut t, .StartMode(setui.MODE_FIND_THIRD), move c1)
+    t.started_ns = setui.now_ns()
+    let wrong = if t.answer_idx == 0u64 { 1u64 } else { 0u64 }
+    let c2 = ui.Cmds.new<setui.Msg>()
+    let out = setui.on(mut t, .PickOption(wrong), move c2)
+    assert !out.is_empty()
+    assert t.game.mistakes == 1u64 && t.error
+    assert t.penalty_kind == setui.PENALTY_TIME && t.penalty_value == 5u64
+    assert t.penalty_ns == 5_000_000_000u64
+    assert t.game.sets == 0u64
+    let now = setui.now_ns()
+    let left = setui.clock_display_secs(t, now)
+    assert left >= 114u64 && left <= 115u64
+    let f = ui.Cmds.new<setui.Msg>()
+    let frames = setui.on(mut t, .PenaltyFrame(t.penalty_no), move f)
+    assert !frames.is_empty()
+    // A 4 s remainder is consumed completely by the 5 s penalty and ends the round.
+    let t2 = setui.State.new(122u64)
+    t2.open_options(setui.MODE_FIND_THIRD)
+    let d0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut t2, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move d0)
+    let d1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut t2, .StartMode(setui.MODE_FIND_THIRD), move d1)
+    t2.started_ns = setui.now_ns()
+    t2.penalty_ns = 116_000_000_000u64
+    t2.game.sets = 3u64
+    let w2 = if t2.answer_idx == 0u64 { 1u64 } else { 0u64 }
+    let d2 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut t2, .PickOption(w2), move d2)
+    assert t2.game.phase == setgame.Phase.Finished && t2.end_reason == setui.END_TIME
+    assert t2.elapsed_ns == 120_000_000_000u64
+    // Timed Full game: wrong triple also costs 5 s and keeps the round alive briefly.
+    let f1 = setui.State.new(123u64)
+    f1.open_options(setui.MODE_FULL)
+    let e0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut f1, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move e0)
+    let e1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut f1, .StartMode(setui.MODE_FULL), move e1)
+    f1.started_ns = setui.now_ns()
+    let n = f1.game.board.len()
+    let (x, y, z) = (0u64, 1u64, 2u64)
+    let found = false
+    for a in 0..n {
+        for b in a + 1..n {
+            for c in b + 1..n {
+                if !found && !setgame.forms_set(f1.game.board[a], f1.game.board[b], f1.game.board[c]) {
+                    x = a; y = b; z = c; found = true
+                }
+            }
+        }
+    }
+    for idx in [x, y, z] {
+        let c = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut f1, .Pick(idx), move c)
+    }
+    assert f1.error && f1.game.mistakes == 1u64
+    assert f1.penalty_kind == setui.PENALTY_TIME && f1.penalty_ns == 5_000_000_000u64
+    assert f1.game.phase == setgame.Phase.Playing
+    // Count-limited Find the third: wrong answer costs one solved point.
+    let p = setui.State.new(124u64)
+    p.start_mode(setui.MODE_FIND_THIRD, 124u64)
+    p.game.sets = 3u64
+    let wrong_p = if p.answer_idx == 0u64 { 1u64 } else { 0u64 }
+    let p0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut p, .PickOption(wrong_p), move p0)
+    assert p.game.sets == 2u64 && p.game.mistakes == 1u64
+    assert p.penalty_kind == setui.PENALTY_POINTS && p.penalty_value == 1u64
+    assert p.penalty_ns == 0u64
+    // Count-limited Full game: wrong triple costs one set.
+    let q = setui.State.new(125u64)
+    q.start_mode(setui.MODE_FULL, 125u64)
+    q.game.sets = 2u64
+    let qn = q.game.board.len()
+    let (qx, qy, qz) = (0u64, 1u64, 2u64)
+    let qfound = false
+    for a in 0..qn {
+        for b in a + 1..qn {
+            for c in b + 1..qn {
+                if !qfound && !setgame.forms_set(q.game.board[a], q.game.board[b], q.game.board[c]) {
+                    qx = a; qy = b; qz = c; qfound = true
+                }
+            }
+        }
+    }
+    for idx in [qx, qy, qz] {
+        let c = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut q, .Pick(idx), move c)
+    }
+    assert q.game.mistakes == 1u64 && q.game.sets == 1u64
+    assert q.penalty_kind == setui.PENALTY_POINTS && q.penalty_value == 1u64
+}
+
+test "penalty popup renders over the game without changing layout" {
+    let st = setui.State.new(131u64)
+    st.start_mode(setui.MODE_FIND_THIRD, 131u64)
+    st.game.sets = 4u64
+    let wrong = if st.answer_idx == 0u64 { 1u64 } else { 0u64 }
+    let c = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .PickOption(wrong), move c)
+    assert st.penalty_kind == setui.PENALTY_POINTS
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    w.now_ns = std.u64.saturating_add(st.penalty_start_ns, 120_000_000u64)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let badge = ui.key("root").child("penalty_fx").child("badge")
+    assert center_of(w, badge) is .Some(_)
+    // Layout slots (footer and option grid) stay where they were: the popup is an overlay.
+    assert center_of(w, ui.key("root").child("main").child("footer").child("buttons").child("new")) is .Some(_)
+    let .Some(brow) = w.slab.shown.find(badge) else { assert false; return }
+    let br = w.slab.shown.presented[brow]
+    assert br.y < 210.0
 }

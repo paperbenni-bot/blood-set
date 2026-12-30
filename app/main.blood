@@ -26,6 +26,11 @@ extern service AndroidUpdateHost {
     fn update_status(env: u64, tag: u64, stage: i32) = "blood_android_update_status"
 }
 
+/// Host-only link shim (C -> Java UpdateBridge.openUrl) for the website link.
+extern service AndroidLinkHost {
+    fn open(handle: u64, url: [u8]) -> u64 = "blood_android_open_url"
+}
+
 /// Host-only IME shim (C -> Java ImeBridge): NativeActivity has no InputConnection,
 /// so a small hidden EditText owns the real Android editor and streams UTF-8 text
 /// plus UTF-16 selection updates. Blood draws the field and syncs its caret back.
@@ -207,6 +212,13 @@ pub fn blood_android_event(
             }
             app.dirty = true
             app.surface.inner.window.invalidate()
+        }
+        if app.state.open_url_requested {
+            app.state.open_url_requested = false
+            provide { AndroidLinkHost } {
+                let _ = AndroidLinkHost.open(handle, std.bytes.of_str(setui.APP_URL))
+            }
+            app.dirty = true
         }
         if app.state.profile_dirty {
             let json = setui.profile_json(app.state)
