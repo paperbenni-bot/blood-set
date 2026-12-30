@@ -30,7 +30,29 @@ here is a delta over that upstream snapshot. Re-apply it when updating the vendo
      activity's ClassLoader (the APK class loader, not the boot loader `FindClass` sees from
      native code).
 
-## Java shim (`app/android/java/io/github/paperbennibot/set/`)
+## IME bridge (Java `ImeBridge` <-> Blood event 202)
+
+`NativeActivity` has no `InputConnection`, and the vendored host only toggles
+`InputMethodManager` visibility. `native_activity.c` therefore adds:
+
+- event kind `BLOOD_ANDROID_EV_IME_TEXT 202u` (UTF-8 text payload).
+- `blood_android_ime_show(handle, text, len)`, `blood_android_ime_hide(handle)` and
+  `blood_android_ime_text(env, byte_array)` wired through the `AndroidImeHost` extern
+  service; `blood_android_ime_show` caches the host frame token so the Java main-thread
+  callback can dispatch event 202 through `blood_android_dispatch_pinned`.
+- The exported Blood JNI wrapper
+  `Java_io_github_paperbennibot_set_ImeBridge_nativeText(env, cls, byte_array)` (listed in
+  `app/package.blood` `ffi.symbols` so the cdylib version script exports it).
+
+`ImeBridge.java` attaches a 1×1 transparent `EditText` to the activity decor on first
+focus, seeds it with the focused field's current UTF-8 name, and calls
+`InputMethodManager.showSoftInput` on it. Its `TextWatcher` sends UTF-8 bytes to the
+native wrapper (seeding guarded so programmatic fills do not echo). `hide()` clears focus
+and hides the IME. `app/main.blood` tracks the focused player field (`screen == SETUP`
+plus the field `ui.Id`) and drives show/hide; `EV_IME_TEXT` updates `State.players` via
+`setui.set_player_name`. `AndroidManifest.xml` sets `windowSoftInputMode="adjustResize"`.
+
+## Java shims (`app/android/java/io/github/paperbennibot/set/`)
 
 - `UpdateBridge.java`: background check of
   `https://api.github.com/repos/paperbenni-bot/blood-set/releases/latest`, semver comparison

@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.5.0"
+pub const APP_VERSION: str = "0.6.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -251,6 +251,15 @@ fn reset(mut s: State, seed: u64) {
         s.pair_b = setgame.Card.from_code(0u8)
         s.third = setgame.Card.from_code(0u8)
         s.answer_idx = 0u64
+    }
+}
+
+/// Update a player's name from UTF-8 bytes (used by the Android native editor bridge).
+pub fn set_player_name(mut s: State, id: u64, bytes: [u8]) {
+    let value = std.text.from_utf8_slice(bytes) ?? ""
+    if value.len() > 64u64 { return }
+    for i in 0..s.players.len() {
+        if s.players[i].id == id { s.players[i].name = "${value}" }
     }
 }
 

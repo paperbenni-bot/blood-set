@@ -6,7 +6,7 @@
 /// and the README for what is not yet possible.
 Package {
     name: "set_web"
-    version: "0.5.0"
+    version: "0.6.0"
     deps: [
         Dep { name: "set_core", source: .Path { path: "../core" } },
     ]

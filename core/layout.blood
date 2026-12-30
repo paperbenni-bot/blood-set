@@ -81,6 +81,18 @@ fn finder_name(s: State) -> str {
     ""
 }
 
+/// Grid partition for the full-screen "Who found that set?" hitboxes.
+pub fn attribution_grid(n: u64) -> (u64, u64) {
+    if n <= 3u64 {
+        let rows = std.num.max<u64>(1u64, n)
+        (1u64, rows)
+    } else if n == 4u64 {
+        (2u64, 2u64)
+    } else {
+        (2u64, 3u64)
+    }
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
         if s.error { return "Not the third card — try again" }

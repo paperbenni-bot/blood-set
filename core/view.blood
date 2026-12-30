@@ -640,63 +640,66 @@ fn players_strip(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     }
 }
 
+fn attribution_tile(mut v: ui.View<Msg>, s: State, index: u64, cols: u64, rows: u64) {
+    let p = s.players[index]
+    let tile_st = v.style(ui.Style {
+        bg: .Some(col_player_tile(index))
+        hover_bg: .Some(col_player_tile(index))
+        pressed_bg: .Some(col_player_tile_pressed(index))
+        border_w: 3.0
+        border: .Some(col_player(index))
+        radius: 0.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let kicker_font = ui.Font {
+        letter_spacing: 1.4
+        ..ui.Font.aligned(10.5, ui.FACE_BOLD, .Center)
+    }
+    let kicker_st = v.style(text_style(kicker_font, col_player(index)))
+    let name_pt = if cols == 1u64 && rows <= 2u64 {
+        34.0
+    } else if cols == 1u64 {
+        28.0
+    } else {
+        25.0
+    }
+    let name_st = v.style(text_style(font_center(name_pt, ui.FACE_BOLD), col_ink()))
+    let score_st = v.style(text_style(font_center(15.0, ui.FACE_SEMIBOLD), col_quiet()))
+    // The whole tile is the hitbox, not just the label in the middle.
+    v.col("who_$index", ui.Box {
+        w: .Fill, h: .Fill, style: tile_st, align: .Center, justify: .Center, gap: 8.0,
+        pad: ui.Insets.all(10.0)
+    }) { mut v =>
+        v.on_click(Msg.AwardSet(index))
+        v.text("kicker", "WHO FOUND IT?", kicker_st)
+        v.text_box("name", p.name, .Fill, .Hug, name_st)
+        v.text("score", "${p.sets} sets", score_st)
+    }
+}
+
 fn attribution_dialog(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
-    let backdrop = v.style(ui.Style {
-        bg: .Some(rgba(0x03100E, 0.66))
+    let n = s.players.len()
+    let (cols, rows) = attribution_grid(n)
+    let base = v.style(ui.Style {
+        bg: .Some(rgba(0x03100E, 0.92))
         overlay: true
         blocks_input: true
         fade_enter: true
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
-    let panel = v.style(ui.Style {
-        bg: .Some(col_panel())
-        radius: 22.0
-        border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.12))
-        pad: ui.Insets.all(18.0)
-        shadow_blur: 32.0
-        shadow_dy: 12.0
-        shadow_alpha: 0.40
-        fade_enter: true
-        enter_dy: 14.0
-        animate: true
-        transition: .Curve(motion.POP.enter)
-    })
-    let title = v.style(text_style(font_center(19.0, ui.FACE_BOLD), ink))
-    let detail = v.style(text_style(font_center(12.5, ui.FACE_MEDIUM), quiet))
-    let name_st = v.style(text_style(font(16.0, ui.FACE_BOLD), ink))
-    let count_st = v.style(text_style(font(12.0, ui.FACE_SEMIBOLD), quiet))
-    let who_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.075))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.13))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.18))
-        border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.14))
-        radius: 14.0
-        animate: true
-        transition: .Curve(motion.SETTLE.enter)
-    })
-    v.col("who", ui.Box {
-        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
-    }) { mut v =>
-        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
-            v.text("title", "Who found that set?", title)
-            v.text_box("detail", "Tap your name to score the point.", .Fill, .Hug, detail)
-            v.col("players", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                for i in 0..s.players.len() {
-                    let dot_st = v.style(ui.Style { bg: .Some(col_player(i)), radius: 6.0 })
-                    v.row("who_$i", ui.Box {
-                        w: .Fill, h: .Fixed(46.0), style: who_box, align: .Center, justify: .SpaceBetween,
-                        gap: 10.0, pad: ui.Insets.xy(14.0, 0.0)
-                    }) { mut v =>
-                        v.on_click(Msg.AwardSet(i))
-                        v.row("left", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: dot_st })
-                            v.decorative()
-                            v.text("name", s.players[i].name, name_st)
-                        }
-                        v.text("score", "${s.players[i].sets} sets", count_st)
+    let empty_st = v.style(ui.Style { bg: .Some(rgba(0x03100E, 0.92)) })
+    v.col("who", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
+        for r in 0..rows {
+            v.row_ix(r, ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                for c in 0..cols {
+                    let idx = r * cols + c
+                    if idx < n {
+                        attribution_tile(mut v, s, idx, cols, rows)
+                    } else {
+                        v.rect("empty_$idx", ui.Box { w: .Fill, h: .Fill, style: empty_st })
+                        v.decorative()
                     }
                 }
             }

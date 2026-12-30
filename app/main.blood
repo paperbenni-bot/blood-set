@@ -14,12 +14,36 @@ const EV_INSETS: u32 = 200u32
 /// 2 ready, 3 failed), text = release tag.
 const EV_UPDATE: u32 = 201u32
 
+/// Wire event from the Java IME bridge: UTF-8 text for the focused player-name field.
+const EV_IME_TEXT: u32 = 202u32
+
 /// Host-only platform shim (C -> Java UpdateBridge); not present in core.
 extern service AndroidUpdateHost {
     fn check(handle: u64) -> u64 = "blood_android_update_check"
     fn manual_check(handle: u64) -> u64 = "blood_android_update_manual_check"
     fn install(handle: u64) -> u64 = "blood_android_update_install"
     fn update_status(env: u64, tag: u64, stage: i32) = "blood_android_update_status"
+}
+
+/// Host-only IME shim (C -> Java ImeBridge): NativeActivity has no InputConnection,
+/// so a small hidden EditText owns the real Android editor and streams UTF-8 updates.
+extern service AndroidImeHost {
+    fn show(handle: u64, text: [u8]) -> u64 = "blood_android_ime_show"
+    fn hide(handle: u64) -> u64 = "blood_android_ime_hide"
+    fn text(env: u64, arr: u64) = "blood_android_ime_text"
+}
+
+/// JNI entry point called by Java `ImeBridge.nativeText(byte[] utf8)`.
+@export("Java_io_github_paperbennibot_set_ImeBridge_nativeText")
+pub fn ime_bridge_native_text(env: u64, cls: u64, arr: u64) {
+    let _ = cls
+    provide { AndroidImeHost } {
+        AndroidImeHost.text(env, arr)
+    }
+}
+
+fn player_name_field_id(pid: u64) -> ui.Id {
+    ui.key("root").child("main").child("setup").child("player_list").child("row_$pid").child("name")
 }
 
 /// JNI entry point called by Java `UpdateBridge.nativeStatus(int stage, String tag)`
@@ -39,6 +63,8 @@ struct App {
     armed: bool = false
     symbols_ready: bool = false
     update_started: bool = false
+    ime_pid: u64 = 0u64
+    ime_active: bool = false
 }
 
 @export("blood_android_open")
@@ -81,6 +107,14 @@ pub fn blood_android_event(
             }
         }
         app.state.reduce_motion = reduce_motion
+        if kind == EV_IME_TEXT {
+            if app.ime_pid != 0u64 && app.state.screen == setui.SCREEN_SETUP {
+                setui.set_player_name(mut app.state, app.ime_pid, text)
+                app.dirty = true
+                app.surface.inner.window.invalidate()
+            }
+            return ui.android.Surface.requests(app.surface, 0u32, true)
+        }
         if kind == EV_INSETS {
             app.state.safe_top = std.num.clamp<f32>(a.to_f32() / 16.0, 0.0, 200.0)
             app.state.safe_bottom = std.num.clamp<f32>(b.to_f32() / 16.0, 0.0, 200.0)
@@ -129,6 +163,34 @@ pub fn blood_android_event(
             }
             app.dirty = true
             app.surface.inner.window.invalidate()
+        }
+        // Keep the real Android EditText bridge in step with the focused roster field.
+        let focused = app.surface.inner.window.focused()
+        let found_pid: u64 = 0u64
+        let found_name = ""
+        if app.state.screen == setui.SCREEN_SETUP && !focused.is_none() {
+            for i in 0..app.state.players.len() {
+                let pid = app.state.players[i].id
+                if player_name_field_id(pid) == focused {
+                    found_pid = pid
+                    found_name = "${app.state.players[i].name}"
+                }
+            }
+        }
+        if found_pid != 0u64 {
+            if !app.ime_active || app.ime_pid != found_pid || kind == ui.engine.EV_UP {
+                app.ime_active = true
+                app.ime_pid = found_pid
+                provide { AndroidImeHost } {
+                    let _ = AndroidImeHost.show(handle, std.bytes.of_str(found_name))
+                }
+            }
+        } else if app.ime_active {
+            app.ime_active = false
+            app.ime_pid = 0u64
+            provide { AndroidImeHost } {
+                let _ = AndroidImeHost.hide(handle)
+            }
         }
         if kind == ui.engine.EV_TICK {
             provide { ui.WindowHost } {

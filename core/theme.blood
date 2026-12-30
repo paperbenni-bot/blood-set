@@ -36,6 +36,29 @@ pub fn col_player(idx: u64) -> ui.Color {
     }
 }
 
+/// Opaque dark tile backgrounds for the full-screen "Who found that set?" zones.
+pub fn col_player_tile(idx: u64) -> ui.Color {
+    match idx % 6u64 {
+        0u64 => rgb(0x453A1B),
+        1u64 => rgb(0x193A48),
+        2u64 => rgb(0x1B4537),
+        3u64 => rgb(0x472825),
+        4u64 => rgb(0x322545),
+        _ => rgb(0x453520),
+    }
+}
+
+pub fn col_player_tile_pressed(idx: u64) -> ui.Color {
+    match idx % 6u64 {
+        0u64 => rgb(0x5B4D24),
+        1u64 => rgb(0x214D60),
+        2u64 => rgb(0x245C49),
+        3u64 => rgb(0x5F3531),
+        4u64 => rgb(0x443160),
+        _ => rgb(0x5C462A),
+    }
+}
+
 pub fn font(pt: f32, face: u8) -> ui.Font { ui.Font.sized(pt, face) }
 pub fn font_center(pt: f32, face: u8) -> ui.Font { ui.Font.aligned(pt, face, .Center) }
 

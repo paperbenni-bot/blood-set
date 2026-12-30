@@ -671,13 +671,17 @@ test "multiplayer asks who found the set and awards the point" {
     assert st.game.sets == 1u64
     assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
     assert setui.status_text(st) == "Set found — who was it?"
-    // The dialog is modal: tapping a card behind it does nothing.
-    let .Some((bx, by)) = card_center(w, 0u64) else { assert false; return }
-    tap(mut w, mut st, bx, by)
-    assert st.attribution_pending && st.game.selected.is_empty()
-    let who = ui.key("root").child("who").child("panel").child("players")
-    let .Some((wx, wy)) = center_of(w, who.child("who_0")) else { assert false; return }
-    tap(mut w, mut st, wx, wy)
+    // The whole screen is split into huge player zones; a tap on a corner of a
+    // zone (not its label) still picks that player.
+    assert setui.attribution_grid(2u64) == (1u64, 2u64)
+    assert setui.attribution_grid(3u64) == (1u64, 3u64)
+    assert setui.attribution_grid(4u64) == (2u64, 2u64)
+    assert setui.attribution_grid(6u64) == (2u64, 3u64)
+    let zone_id = ui.key("root").child("who").index(0u64).child("who_0")
+    let .Some(zone_row) = w.slab.shown.find(zone_id) else { assert false; return }
+    let zr = w.slab.shown.presented[zone_row]
+    assert zr.w > 350.0 && zr.h > 400.0
+    tap(mut w, mut st, zr.x + 12.0, zr.y + 12.0)
     assert !st.attribution_pending
     assert st.players[0].sets == 1u64 && st.players[1].sets == 0u64
     assert st.last_finder == 0i64
@@ -763,7 +767,8 @@ test "multiplayer plays to the end, attributes every set and Play Again resets s
             let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
         }
         assert st.attribution_pending
-        let who = ui.key("root").child("who").child("panel").child("players").child("who_${guard % 2u64}")
+        let pick = guard % 2u64
+        let who = ui.key("root").child("who").index(pick).child("who_$pick")
         let .Some((wx, wy)) = center_of(w, who) else { assert false; return }
         tap(mut w, mut st, wx, wy)
         let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
@@ -777,4 +782,15 @@ test "multiplayer plays to the end, attributes every set and Play Again resets s
     assert st.game.phase == setgame.Phase.Playing
     assert st.players[0].sets == 0u64 && st.players[1].sets == 0u64
     assert st.players[0].name == "Alice" && st.players[1].name == "Bob"
+}
+
+
+test "IME bridge player-name updates apply UTF-8 bytes" {
+    let st = setui.State.new(1u64)
+    st.open_setup()
+    let id = st.players[0].id
+    setui.set_player_name(mut st, id, std.bytes.of_str("Zoë"))
+    assert st.players[0].name == "Zoë"
+    setui.set_player_name(mut st, 9999u64, std.bytes.of_str("Nobody"))
+    assert st.players[1].name == "Player 2"
 }
