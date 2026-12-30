@@ -43,4 +43,9 @@ test "update reports keep the tag across stages and reset dismissal for a new ta
     assert back.update_tag == ""
     assert !back.update_dismissed
     assert !back.update_install_requested
+    // Android event 201 carries stages 0..5 (up-to-date is 5, not a failure).
+    assert setui.wire_update_stage(-1) == setui.UPDATE_NONE
+    assert setui.wire_update_stage(2) == setui.UPDATE_READY
+    assert setui.wire_update_stage(5) == setui.UPDATE_UP_TO_DATE
+    assert setui.wire_update_stage(99) == setui.UPDATE_FAILED
 }

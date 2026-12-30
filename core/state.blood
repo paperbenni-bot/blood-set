@@ -294,6 +294,11 @@ pub fn elapsed_ns(s: State, now_ns: u64) -> u64 {
     if now_ns > s.started_ns { now_ns - s.started_ns } else { 0u64 }
 }
 
+/// Clamp a platform updater wire stage (Android event 201 `a`) to a valid stage.
+pub fn wire_update_stage(a: i32) -> u64 {
+    if a < 0 { UPDATE_NONE } else if a > 5 { UPDATE_FAILED } else { a.to_u64() }
+}
+
 /// Apply a status report from the platform updater. An empty tag keeps the old one.
 pub fn apply_update(mut s: State, stage: u64, tag_bytes: [u8]) {
     let tag = std.text.from_utf8_slice(tag_bytes) ?? ""

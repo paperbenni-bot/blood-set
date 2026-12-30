@@ -122,7 +122,7 @@ pub fn blood_android_event(
             return ui.android.Surface.requests(app.surface, 0u32, true)
         }
         if kind == EV_UPDATE {
-            let stage = if a < 0 { 0u64 } else if a > 3 { 3u64 } else { a.to_u64() }
+            let stage = setui.wire_update_stage(a)
             setui.apply_update(mut app.state, stage, text)
             app.dirty = true
             app.surface.inner.window.invalidate()
