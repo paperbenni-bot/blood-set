@@ -72,6 +72,12 @@ pub fn main() -> u8 needs { std.sys.Env } {
     let seed: u64 = if demo == "fresh" { std.perf.now_ns() } else { 0x5E7u64 }
     let state = demo_state(seed, demo)
     provide { ui.WindowHost } {
-        ui.run("Set Practice", 411.0, 860.0, move state, setui.draw, setui.on)
+        let sh = ui.Window.open(411.0, 860.0, "Set Practice", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+        if !sh.is_open() { return 2u8 }
+        defer sh.close()
+        state.images = setui.upload_symbol_images(ui.Window.host_handle(sh))
+        let scene = ui.Scene.new<setui.Msg>(411.0, 860.0)
+        sh.run_with(mut scene, mut state, 16u64, setui.draw, setui.on)
     }
+    0u8
 }

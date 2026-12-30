@@ -15,6 +15,7 @@ struct App {
     surface: ui.android.Surface<setui.Msg>
     dirty: bool = false
     armed: bool = false
+    symbols_ready: bool = false
 }
 
 @export("blood_android_open")
@@ -50,6 +51,12 @@ pub fn blood_android_event(
     let _ = text
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
     let result = std.hot.try_with_box_mut<App, u32>(handle) { mut app =>
+        if !app.symbols_ready {
+            app.symbols_ready = true
+            provide { ui.WindowHost } {
+                app.state.images = setui.upload_symbol_images(handle)
+            }
+        }
         if kind == EV_INSETS {
             app.state.safe_top = std.num.clamp<f32>(a.to_f32() / 16.0, 0.0, 200.0)
             app.state.safe_bottom = std.num.clamp<f32>(b.to_f32() / 16.0, 0.0, 200.0)

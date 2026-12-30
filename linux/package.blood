@@ -3,7 +3,7 @@
 /// and offscreen PNG renders (`--headless-render out.png --frames N`).
 Package {
     name: "set_linux"
-    version: "0.1.1"
+    version: "0.1.2"
     entry: "set_linux.main"
     caps: [.Env]
     deps: [

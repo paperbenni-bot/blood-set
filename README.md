@@ -11,7 +11,7 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Releases](https://github.com/paperbenni-bot/blood-set/releases)
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 
-> Status: v0.1.1. The game rules and UI are covered by 22 host tests (`blood test`), the
+> Status: v0.1.2. The game rules and UI are covered by 24 host tests (`blood test`), the
 > APK runs on a physical Android phone, and CI builds and publishes both the Android APK
 > and the Linux binary.
 
@@ -84,9 +84,10 @@ chmod +x set-practice-linux-x86_64
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
   game_tests.blood       11 unit tests (rules, deck, random play-out, restarts)
-  symbols.blood          diamonds, ovals and squiggles drawn as canvas strokes
+  symbols.blood          diamonds, ovals and squiggles as SVG documents, rasterised
+                         with pkg/svg and uploaded as 27 small textures
   ui_app.blood           State, Msg, update and the whole screen in pkg/ui
-  ui_tests.blood         11 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         13 headless UI tests (real scene, fake shell + text)
 app/                     set_android — the Android NativeActivity package
   main.blood             the four AndroidApp.h exports on top of ui.android.Surface
   package.blood          ffi link: Blood ui deps + the C23 host sources
@@ -108,13 +109,15 @@ around the same `draw`/`on` functions.
 
 - **Blood side (`set_core`).** The whole UI is a `draw(State, ui.View<Msg>)` function and
   an `on(State, Msg, ui.Cmds<Msg>)` update function. Layout uses `pkg/ui` boxes, styles,
-  gradients and shadows; the cards' symbols are vector strokes on `v.canvas_static`.
-- **How symbols are drawn.** Every part of a symbol is a vector canvas stroke. The UI
-  renderer antialiases strokes but not triangle edges, so a "solid" symbol is filled with
-  56 overlapping horizontal scanline strokes rather than triangles; striped symbols are
-  a few horizontal strokes inside a thin outline stroke (the outline keeps a striped
-  diamond from reading as an oval); open symbols are the boundary polyline. All of it is
-  resolution-independent and scales with the card.
+  gradients and shadows.
+- **How symbols are drawn.** The `ui` canvas has no "fill this path" primitive (it draws
+  anti-aliased strokes and un-antialiased triangles), so symbols do not use it: each
+  shape × shading is a real SVG document (solid = one filled `<path>`, open = stroked
+  `<path>`, striped = outline `<path>` plus `<line>`s inside). At startup `pkg/svg`
+  rasterises 9 white masks with analytic anti-aliasing; they are tinted into the three
+  symbol colours and uploaded once as 27 RGBA textures (160×100) through the host image
+  store. Each symbol is then a single `v.image` quad — true filled shapes, no scanline
+  tricks, and 24 image quads instead of ~1000 stroke instances on a busy board.
 - **Android side (`set_android`).** `ui.android.Surface` turns the scene into draw lists;
   Blood's C23 host in `app/android/host/` runs the `ANativeActivity` loop, renders with
   Vulkan 1.1 (SwiftShader on the emulator, any Android GPU on a phone) and shapes text
@@ -160,7 +163,7 @@ binary would then need it at run time.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (22 tests); builds `libset.so` and packages the APK with `scripts/build-apk.sh`;
+  (24 tests); builds `libset.so` and packages the APK with `scripts/build-apk.sh`;
   uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -173,7 +176,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.1.1`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.1.2`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -206,7 +209,7 @@ sysroot. Set `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` to sign with your own key
 ## Tests
 
 ```sh
-blood test     # 22 tests, all on the host, no Android tools or GPU needed
+blood test     # 24 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -216,7 +219,8 @@ completion; greedy play uses the whole deck and terminates) and simulates 300 ra
 moves. `core/ui_tests.blood` drives the real `ui.Scene` with `ui.FakeShell` and
 `ui.OutlineText`: it lays out a phone-sized frame, taps cards and buttons by their
 presented coordinates, advances timers, plays a game to the end, restarts from the
-game-over panel, checks the grid fit and safe-area padding, and round-trips the snapshot.
+game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
+SVGs, and round-trips the snapshot (clearing runtime image ids).
 
 ## Blood on Android: how viable is it?
 
@@ -266,6 +270,11 @@ The road there has a few potholes worth knowing about.
   upstream as blood#335 (`android-x64`). Running an `arm64` system image under TCG on an
   x86_64 host without KVM did not boot reliably, so the first device run was on a real
   phone (which worked on the first try).
+- **No filled-path drawing on the `ui` canvas.** `v.canvas` only draws anti-aliased
+  strokes and flat triangles, so solid fills need either jagged triangles or a raster
+  image. `pkg/svg` + the host image store solve it cleanly, but the app has to upload
+  its own textures (Android supplies the host handle in `blood_android_event`; the
+  Linux entry point opens a `Window` itself to get one).
 - **Few complete examples.** The `ui.android` docs and the 1,400-line test file are the
   main reference for the four export signatures; the API is discoverable from source, but
   there is no minimal end-to-end Android sample in the Blood repository.

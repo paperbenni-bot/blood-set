@@ -1,11 +1,9 @@
-/// Vector drawing of the three Set symbols (diamond, oval, squiggle) in the three
-/// shadings (solid, striped, open) with the UI canvas strokes.
+/// Set symbols as SVG documents, rasterised on the device with Blood's `pkg/svg`
+/// (analytic anti-aliased fills and strokes) and uploaded to the GPU as textures.
 ///
-/// Every symbol is described as horizontal spans: for each height ratio `t` from
-/// -1 (top) to 1 (bottom), the shape covers `center(t) ± half(t)`. Solid and striped
-/// symbols are scanline strokes across those spans; open symbols stroke the boundary,
-/// and striped symbols also stroke a thin boundary so the silhouette stays clear at
-/// small sizes (a striped diamond must not read as an oval).
+/// One white mask is rendered for each shape × shading (3 × 3 = 9 renders) and tinted
+/// into the three symbol colours, giving 27 small RGBA images (160×100) that the card
+/// draws with `v.image`. Solid symbols are a single filled SVG path — no scanline tricks.
 namespace setui
 
 pub const SHAPE_DIAMOND: u8 = 0u8
@@ -16,117 +14,138 @@ pub const SHADE_SOLID: u8 = 0u8
 pub const SHADE_STRIPED: u8 = 1u8
 pub const SHADE_OPEN: u8 = 2u8
 
-/// Half the horizontal width (in canvas points) of the symbol at height ratio `t`.
-priv fn half_at(shape: u8, t: f32, hx: f32) -> f32 {
+/// Raster size of each symbol texture, and the aspect ratio cards draw it at.
+pub const SYMBOL_W: u64 = 160u64
+pub const SYMBOL_H: u64 = 100u64
+pub const SYMBOL_ASPECT: f32 = 0.625
+
+/// SVG viewBox geometry (200 × 124 units).
+const VB_W: f32 = 200.0
+const VB_H: f32 = 124.0
+const CX: f32 = 100.0
+const CY: f32 = 62.0
+const HX: f32 = 92.0
+const HY: f32 = 54.0
+
+/// Half the horizontal width (in viewBox units) of the symbol at height ratio `t`.
+priv fn half_at(shape: u8, t: f32) -> f32 {
     match shape {
-        SHAPE_DIAMOND => hx * (1.0 - std.f32.abs(t)),
+        SHAPE_DIAMOND => HX * (1.0 - std.f32.abs(t)),
         SHAPE_OVAL => {
             let inside = 1.0 - t * t
-            if inside <= 0.0 { 0.0 } else { hx * std.f32.sqrt(inside) }
+            if inside <= 0.0 { 0.0 } else { HX * std.f32.sqrt(inside) }
         }
-        _ => hx * 0.44,
+        _ => HX * 0.44,
     }
 }
 
 /// Horizontal offset of the symbol's centreline at height ratio `t`.
-priv fn center_at(shape: u8, t: f32, hx: f32) -> f32 {
+priv fn center_at(shape: u8, t: f32) -> f32 {
     if shape == SHAPE_SQUIGGLE {
-        hx * 0.31 * std.f32.sin(std.f32.PI * t)
+        HX * 0.31 * std.f32.sin(std.f32.PI * t)
     } else {
         0.0
     }
 }
 
-fn stroke(ink: ui.Color, width: f32, round: bool) -> ui.canvas.StrokeStyle {
-    ui.canvas.StrokeStyle {
-        width
-        ink
-        caps: if round { ui.CAP_ROUND } else { 0u32 }
+/// Path data for the three shape outlines in the 200 × 124 viewBox.
+/// The squiggle is a closed ribbon: a left edge swinging left then right, a flat
+/// bottom, a right edge swinging right then left, and a flat top.
+priv fn shape_d(shape: u8) -> str {
+    match shape {
+        SHAPE_DIAMOND => "M100,8 L192,62 L100,116 L8,62 Z",
+        SHAPE_OVAL => "M8,62 A92,54 0 1 0 192,62 A92,54 0 1 0 8,62 Z",
+        _ => "M59.5,8 C21.5,28 21.5,42 59.5,62 C97.5,82 97.5,96 59.5,116 L140.5,116 C178.5,96 178.5,82 140.5,62 C102.5,42 102.5,28 140.5,8 Z",
     }
 }
 
-/// Stroke the closed boundary of the symbol: left and right edges as polylines, plus
-/// flat caps on the squiggle (the other shapes meet in a point at top and bottom).
-priv fn outline(
-    mut ctx: ui.canvas.Ctx,
-    shape: u8,
-    cx: f32,
-    cy: f32,
-    hx: f32,
-    hy: f32,
-    st: ui.canvas.StrokeStyle,
-) {
-    let top_half = half_at(shape, -1.0, hx)
-    let top_mid = cx + center_at(shape, -1.0, hx)
-    let top_l = ui.canvas.Pt { x: top_mid - top_half, y: cy - hy }
-    let top_r = ui.canvas.Pt { x: top_mid + top_half, y: cy - hy }
-    let prev_l = ui.canvas.Pt { x: top_l.x, y: top_l.y }
-    let prev_r = ui.canvas.Pt { x: top_r.x, y: top_r.y }
-    let segs: u64 = 16u64
-    for k in 1..=segs {
-        let t = -1.0 + 2.0 * k.to_f32() / segs.to_f32()
-        let half = half_at(shape, t, hx)
-        let mid = cx + center_at(shape, t, hx)
-        let y = cy + t * hy
-        let l = ui.canvas.Pt { x: mid - half, y }
-        let r = ui.canvas.Pt { x: mid + half, y }
-        ctx.line(prev_l, l, st)
-        ctx.line(prev_r, r, st)
-        prev_l = l
-        prev_r = r
-    }
-    if top_half > 0.05 { ctx.line(top_l, top_r, st) }
-    if half_at(shape, 1.0, hx) > 0.05 { ctx.line(prev_l, prev_r, st) }
+priv fn line_svg(x1: f32, y: f32, x2: f32, stroke_width: f32) -> str {
+    "<line x1='$x1' y1='$y' x2='$x2' y2='$y' stroke='#fff' stroke-width='$stroke_width'/>"
 }
 
-/// Draw one symbol centred in a canvas of `w` by `h` points.
-pub fn draw_symbol(mut ctx: ui.canvas.Ctx, w: f32, h: f32, shape: u8, shading: u8, ink: ui.Color) {
-    if w <= 0.0 || h <= 0.0 { return }
-    let short = std.f32.min(w, h)
-    let pad = short * 0.08
-    let hx = w * 0.5 - pad
-    let hy = h * 0.5 - pad
-    let cx = w * 0.5
-    let cy = h * 0.5
-    if hx <= 0.5 || hy <= 0.5 { return }
+/// The white-on-transparent SVG for one shape in one shading.
+pub fn symbol_svg(shape: u8, shading: u8) -> str {
+    let random = shape == SHAPE_SQUIGGLE
+    let body = ""
     if shading == SHADE_SOLID {
-        // The canvas triangles are not antialiased, so a solid fill is built from many
-        // overlapping horizontal strokes (each stroke is antialiased).
-        let n: u64 = 56u64
-        let step = 2.0 / n.to_f32()
-        let thick = step * hy * 1.35
-        let st = stroke(ink, thick, false)
-        for i in 0..n {
-            let t = -1.0 + (i.to_f32() + 0.5) * step
-            let half = half_at(shape, t, hx)
-            if half > 0.15 {
-                let mid = cx + center_at(shape, t, hx)
-                let y = cy + t * hy
-                ctx.line(ui.canvas.Pt { x: mid - half, y }, ui.canvas.Pt { x: mid + half, y }, st)
-            }
-        }
+        body = "<path d='${shape_d(shape)}' fill='#fff'/>"
     } else if shading == SHADE_STRIPED {
-        // The squiggle moves sideways with height, so it gets fewer, thinner, more
-        // widely spaced stripes; otherwise neighbouring rows merge into a solid blob.
-        let squiggle = shape == SHAPE_SQUIGGLE
-        let n: u64 = if squiggle { 5u64 } else { 6u64 }
-        let span: f32 = if squiggle { 0.60 } else { 0.62 }
-        let thick = if squiggle { std.f32.max(1.7, hy * 0.115) } else { std.f32.max(1.8, hy * 0.135) }
-        let inset = if squiggle { hx * 0.06 } else { hx * 0.12 }
-        let st = stroke(ink, thick, false)
+        // Stripes plus a thin outline: the outline keeps a striped diamond from reading
+        // as an oval at small sizes. The squiggle shifts sideways with height, so its
+        // stripes are fewer, thinner and more widely spaced.
+        let n: u64 = if random { 5u64 } else { 6u64 }
+        let span: f32 = if random { 0.60 } else { 0.62 }
+        let thick: f32 = if random { 4.8 } else { 5.2 }
+        let inset: f32 = if random { HX * 0.06 } else { HX * 0.12 }
+        body = "<path d='${shape_d(shape)}' fill='none' stroke='#fff' stroke-width='4' stroke-linejoin='round'/>"
         for i in 0..n {
             let t = -span + i.to_f32() * (2.0 * span / (n - 1u64).to_f32())
-            let half = half_at(shape, t, hx) - inset
-            if half > 0.15 {
-                let mid = cx + center_at(shape, t, hx)
-                let y = cy + t * hy
-                ctx.line(ui.canvas.Pt { x: mid - half, y }, ui.canvas.Pt { x: mid + half, y }, st)
+            let half = half_at(shape, t) - inset
+            if half > 0.5 {
+                let mid = CX + center_at(shape, t)
+                let y = CY + t * HY
+                body.push(line_svg(std.f32.round((mid - half) * 100.0) / 100.0, std.f32.round(y * 100.0) / 100.0, std.f32.round((mid + half) * 100.0) / 100.0, thick))
             }
         }
-        let edge = stroke(ink, std.f32.max(1.35, hy * 0.085), true)
-        outline(mut ctx, shape, cx, cy, hx, hy, edge)
     } else {
-        let edge = stroke(ink, std.f32.max(1.9, hy * 0.14), true)
-        outline(mut ctx, shape, cx, cy, hx, hy, edge)
+        body = "<path d='${shape_d(shape)}' fill='none' stroke='#fff' stroke-width='7' stroke-linejoin='round' stroke-linecap='round'/>"
     }
+    "<svg xmlns='http://www.w3.org/2000/svg' width='${VB_W.to_u64()}' height='${VB_H.to_u64()}' viewBox='0 0 ${VB_W.to_u64()} ${VB_H.to_u64()}'>$body</svg>"
+}
+
+/// Symbol colours as sRGB bytes: 0 red, 1 green, 2 purple.
+pub fn symbol_color(color: u8) -> (u8, u8, u8) {
+    match color {
+        0u8 => (217u8, 45u8, 58u8)
+        1u8 => (27u8, 154u8, 107u8)
+        _ => (113u8, 55u8, 200u8)
+    }
+}
+
+/// Rasterise the white mask for one shape × shading and return its alpha channel.
+priv fn render_mask(shape: u8, shading: u8) -> Option<Vec<u8>> {
+    let doc = symbol_svg(shape, shading)
+    let bytes = std.bytes.of_str(doc)
+    let surface = (try { svg.render(bytes, SYMBOL_W, SYMBOL_H)? } catch {
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => return .None
+    })
+    let count = surface.pixels.len() / 4u64
+    let mask = Vec.with_capacity<u8>(count)
+    for i in 0..count { mask.push(surface.pixels[i * 4u64 + 3u64]) }
+    .Some(mask)
+}
+
+/// Tint an alpha mask into straight RGBA8 pixels for one symbol colour.
+fn tinted_rgba(mask: [u8], r: u8, g: u8, b: u8) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(mask.len() * 4u64)
+    for i in 0..mask.len() {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+        out.push(mask[i])
+    }
+    out
+}
+
+/// Rasterise and upload all 27 symbol images (shape-major, then shading, then colour)
+/// through the host's image store, returning their raw ids in that order.
+pub fn upload_symbol_images(host: u64) -> Vec<u32> needs { ui.WindowHost } {
+    let ids: Vec<u32> = []
+    if host == 0u64 { return ids }
+    for shape in 0..3u8 {
+        for shading in 0..3u8 {
+            let px: Vec<u8> = render_mask(shape, shading) ?? []
+            for color in 0..3u8 {
+                if px.is_empty() {
+                    ids.push(0u32)
+                } else {
+                    let (r, g, b) = symbol_color(color)
+                    let rgba = tinted_rgba(px, r, g, b)
+                    let raw = ui.WindowHost.image(host, 0u64, rgba, SYMBOL_W, SYMBOL_H)
+                    ids.push(raw.to_u32())
+                }
+            }
+        }
+    }
+    ids
 }
