@@ -6,13 +6,32 @@
 ///
 /// Without arguments the window opens on the home menu. `--demo` plays the game into a
 /// named state through `setui.demo_state` so screenshots can be rendered without a device
-/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `third`, `third_hint`, `confirm`).
+/// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `third`, `third_hint`, `confirm`, `options`, `options_third`, `leaderboard`, `third_over`).
 /// In interactive mode a background task checks GitHub for a newer release, downloads it,
 /// and the update banner installs it (replace binary + restart); headless renders skip it.
 namespace set_linux
 
+const PROFILE_FILE: str = "profile.json"
+
+fn load_profile(mut s: setui.State, dir: str) needs { std.sys.Fs } {
+    let path = std.path.join(dir, PROFILE_FILE)
+    let raw = try { std.sys.Fs.read_regular_bounded(path, 64u64 * 1024u64)? } catch { std.sys.IoError { .. } => return }
+    let text = try { raw.into_str()? } catch { std.Malformed { .. } => return }
+    setui.apply_profile(mut s, std.bytes.of_str(text))
+}
+
+fn save_profile(s: setui.State, dir: str) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(dir, PROFILE_FILE)
+    let json = setui.profile_json(s)
+    let ok = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(json))?; true } catch { std.sys.IoError { .. } => false }
+    ok
+}
+
 fn linux_on(mut s: setui.State, move msg: setui.Msg, move cmds: ui.Cmds<setui.Msg>) -> ui.Cmds<setui.Msg> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let out = setui.on(mut s, move msg, move cmds)
+    if s.profile_dirty {
+        if save_profile(s, setupd.cache_dir()) { s.profile_dirty = false }
+    }
     if s.update_check_requested {
         s.update_check_requested = false
         setupd.request_manual(setupd.cache_dir())
@@ -56,13 +75,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
     let interactive = !headless
     state.poll_updates = interactive
     let updater_dir = if interactive { setupd.ensure_cache_dir() } else { "" }
-    if interactive { setupd.reset_status(updater_dir) }
+    if interactive {
+        if updater_dir.len() > 0u64 { load_profile(mut state, updater_dir) }
+        setupd.reset_status(updater_dir)
+    }
     let api = setupd.api_url()
     let local_api = api.starts_with("http://")
     let fetch_cfg = http.ClientFetchConfig { allow_http: local_api, allow_private_ips: local_api }
 
     provide { ui.WindowHost } {
-        let sh = ui.Window.open(411.0, 860.0, "Set Practice", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+        let sh = ui.Window.open(411.0, 860.0, "Set", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
         if !sh.is_open() { return 2u8 }
         defer sh.close()
         let host = ui.Window.host_handle(sh)

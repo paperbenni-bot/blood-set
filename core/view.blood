@@ -1,4 +1,4 @@
-/// Screen layout and drawing for the Set practice app.
+/// Screen layout and drawing for the Set card game.
 namespace setui
 
 const GAME_CHROME_H: f32 = 164.0
@@ -30,7 +30,7 @@ fn draw_symbols(mut v: ui.View<Msg>, s: State, c: setgame.Card, cw: f32) {
 }
 
 fn divider(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(rgba(0xFF_FFFF, 0.14)) })
+    let st = v.style(ui.Style { bg: .Some(rgba(0xFF_FFFF, 0.26)) })
     v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: st })
     v.decorative()
 }
@@ -95,7 +95,7 @@ fn clock_cell(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.
 }
 
 fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
-    let value_style = v.style(text_style(font_center(18.0, ui.FACE_BOLD), ink))
+    let value_style = v.style(text_style(font_center(18.5, ui.FACE_BOLD), ink))
     let label_font = ui.Font {
         letter_spacing: 0.9
         ..ui.Font.aligned(8.8, ui.FACE_BOLD, .Center)
@@ -109,9 +109,11 @@ fn stat_cell(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
 
 fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Color) {
     let menu_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.07))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.13))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.18))
+        bg: .Some(rgba(0xFF_FFFF, 0.12))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
@@ -333,11 +335,11 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     })
     let hint_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), ink))
     let hint_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.085))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        bg: .Some(rgba(0xFF_FFFF, 0.13))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.27))
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.20))
+        border: .Some(rgba(0xFF_FFFF, 0.26))
         radius: 16.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
@@ -401,16 +403,19 @@ fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
         col_sky()
     }
     let banner_style = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        bg: .Some(col_banner())
         radius: 13.0
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.12))
+        border: .Some(rgba(0xFF_FFFF, 0.22))
+        shadow_blur: 14.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.28
         fade_enter: true
         enter_dy: -8.0
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    let msg_style = v.style(text_style(font(12.5, ui.FACE_SEMIBOLD), tint))
+    let msg_style = v.style(text_style(font(13.0, ui.FACE_SEMIBOLD), tint))
     let install_label = v.style(text_style(font_center(12.5, ui.FACE_BOLD), col_primary_ink()))
     let install_box = v.style(ui.Style {
         bg: .Some(col_gold())
@@ -420,8 +425,10 @@ fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
         transition: .Curve(motion.SETTLE.enter)
     })
     let dismiss_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.06))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.16))
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.22))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.18))
         radius: 10.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
@@ -465,9 +472,116 @@ fn over_stat(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
     }
 }
 
+fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let title_st = v.style(text_style(font(25.0, ui.FACE_BOLD), ink))
+    let subtitle_st = v.style(text_style(font(13.5, ui.FACE_MEDIUM), quiet))
+    let tag_font = ui.Font {
+        letter_spacing: 1.1
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Center)
+    }
+    let tag_st = v.style(ui.Style {
+        font: tag_font
+        color: .Some(col_mint())
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.18))
+        radius: 8.0
+        pad: ui.Insets.xy(8.0, 5.0)
+    })
+    let back_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.12))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let row_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.09))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.17))
+        radius: 14.0
+    })
+    let empty_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.06))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.14))
+        radius: 16.0
+        pad: ui.Insets.all(18.0)
+    })
+    let name_st = v.style(text_style(font(15.0, ui.FACE_BOLD), ink))
+    let meta_st = v.style(text_style(font(11.5, ui.FACE_MEDIUM), quiet))
+    let score_st = v.style(text_style(font_center(18.0, ui.FACE_BOLD), ink))
+    let small_font = ui.Font {
+        letter_spacing: 0.8
+        ..ui.Font.aligned(8.5, ui.FACE_BOLD, .Center)
+    }
+    let small_label = v.style(text_style(small_font, quiet))
+    let empty_title = v.style(text_style(font_center(16.0, ui.FACE_BOLD), ink))
+    let empty_detail = v.style(text_style(font_center(12.5, ui.FACE_MEDIUM), quiet))
+    v.col("leaderboard", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+        v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
+            v.row("back", ui.Box {
+                w: .Fixed(34.0), h: .Fixed(34.0), style: back_box, align: .Center, justify: .Center
+            }) { mut v =>
+                v.on_click(Msg.BackHome)
+                v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+            }
+            v.text_box("title", "Leaderboard", .Fill, .Hug, title_st)
+            v.text("tag", "TOP 10", tag_st)
+        }
+        v.text_box("subtitle", "Find the third — highest scores on this device", .Fill, .Hug, subtitle_st)
+        v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            if s.leaderboard.entries.is_empty() {
+                v.col("empty", ui.Box {
+                    w: .Fill, h: .Hug, style: empty_st, align: .Center, gap: 6.0
+                }) { mut v =>
+                    v.image("icon", ui.Size { w: 26.0, h: 26.0 }, s.icon_image(ICON_TROPHY))
+                    v.text("t", "No scores yet", empty_title)
+                    v.text_box("d", "Finish a round of Find the third to put a score on the board.", .Fill, .Hug, empty_detail)
+                }
+            } else {
+                for i in 0..s.leaderboard.entries.len() {
+                    let e = s.leaderboard.entries[i]
+                    let rank_color = if i == 0u64 { col_gold() } else { ink }
+                    let rank_st = v.style(text_style(font_center(13.5, ui.FACE_BOLD), rank_color))
+                    let rank_box = v.style(ui.Style {
+                        bg: .Some(if i == 0u64 { rgba(0xFFC857, 0.16) } else { rgba(0xFF_FFFF, 0.08) })
+                        border_w: 1.0
+                        border: .Some(if i == 0u64 { rgba(0xFFC857, 0.45) } else { rgba(0xFFFFF, 0.14) })
+                        radius: 9.0
+                    })
+                    v.row("entry_$i", ui.Box {
+                        w: .Fill, h: .Fixed(52.0), style: row_st, align: .Center, gap: 10.0,
+                        pad: ui.Insets.xy(12.0, 0.0)
+                    }) { mut v =>
+                        v.col("rank", ui.Box {
+                            w: .Fixed(28.0), h: .Fixed(28.0), style: rank_box, align: .Center, justify: .Center
+                        }) { mut v =>
+                            v.text("n", "${i + 1u64}", rank_st)
+                        }
+                        v.col("who", ui.Box {
+                            w: .Fill, h: .Fill, align: .Start, justify: .Center, gap: 1.0
+                        }) { mut v =>
+                            v.text("name", e.name, name_st)
+                            v.text("meta", "${e.score} solved · ${misses_text(e.misses)} · ${time_text(e.time_ns)}", meta_st)
+                        }
+                        v.col("score", ui.Box { w: .Hug, h: .Fill, align: .End, justify: .Center }) { mut v =>
+                            v.text("v", "${e.score}", score_st)
+                            v.text("l", "SOLVED", small_label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let backdrop = v.style(ui.Style {
-        bg: .Some(rgba(0x03100E, 0.74))
+        bg: .Some(rgba(0x03100E, 0.82))
         overlay: true
         blocks_input: true
         fade_enter: true
@@ -478,11 +592,11 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         bg: .Some(col_panel())
         radius: 26.0
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.12))
+        border: .Some(rgba(0xFF_FFFF, 0.20))
         pad: ui.Insets.all(20.0)
         shadow_blur: 40.0
         shadow_dy: 14.0
-        shadow_alpha: 0.45
+        shadow_alpha: 0.50
         fade_enter: true
         enter_dy: 18.0
         animate: true
@@ -504,13 +618,84 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         animate: true
         transition: .Curve(motion.POP.enter)
     })
+    let alt_label = v.style(text_style(font_center(14.5, ui.FACE_BOLD), ink))
+    let alt_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.13))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.20))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.27))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.24))
+        radius: 16.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let field_style = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.24))
+        radius: 12.0
+        font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD)
+        color: .Some(ink)
+        pad: ui.Insets.xy(12.0, 10.0)
+    })
+    let save_label = v.style(text_style(font_center(14.0, ui.FACE_BOLD), col_primary_ink()))
+    let save_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(col_gold_hover())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 12.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let score_kicker = v.style(text_style(font_center(11.0, ui.FACE_BOLD), col_mint()))
+    let saved_style = v.style(ui.Style {
+        bg: .Some(rgba(0x8FE7B4, 0.14))
+        border_w: 1.0
+        border: .Some(rgba(0x8FE7B4, 0.45))
+        radius: 12.0
+        pad: ui.Insets.xy(12.0, 9.0)
+    })
+    let saved_label = v.style(text_style(font_center(13.0, ui.FACE_BOLD), col_mint()))
+    let multi_line = v.style(text_style(font_center(12.5, ui.FACE_SEMIBOLD), quiet))
+    let is_third = s.mode == MODE_FIND_THIRD
     let leftover = s.game.board.len()
-    let detail_text = if leftover == 0u64 {
+    let title_text = if s.end_reason == END_TIME {
+        "Time's up!"
+    } else if is_third {
+        "Round complete!"
+    } else {
+        "All sets found!"
+    }
+    let detail_text = if is_third {
+        if s.score_qualifies && s.score_saved {
+            "Saved as ${s.score_name} at #${s.score_rank + 1u64}."
+        } else if s.score_qualifies {
+            "Top 10 score! Choose a name for the leaderboard."
+        } else {
+            "You solved ${s.game.sets} in ${time_text(s.elapsed_ns)} — not in the top 10 yet."
+        }
+    } else if s.end_reason == END_TIME {
+        if s.mode == MODE_MULTI {
+            "${s.game.sets} sets were found before the clock ran out."
+        } else {
+            "You found ${s.game.sets} sets in ${time_text(s.elapsed_ns)}."
+        }
+    } else if leftover == 0u64 {
         "Every card found its place."
     } else if leftover == 1u64 {
         "1 card was left with no set to join."
     } else {
         "$leftover cards were left with no set to join."
+    }
+    let final_scores = if s.mode == MODE_MULTI {
+        let text = ""
+        for i in 0..s.players.len() {
+            if i > 0u64 { text = "${text}  ·  " }
+            text = "${text}${s.players[i].name} ${s.players[i].sets}"
+        }
+        text
+    } else {
+        ""
     }
     v.col("over", ui.Box {
         w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
@@ -518,7 +703,7 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
         v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 12.0 }) { mut v =>
             v.text("kicker", "GAME OVER", kicker)
-            v.text("title", "All sets found!", title)
+            v.text("title", title_text, title)
             v.text_box("detail", detail_text, .Fill, .Hug, detail)
             v.row("stats", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                 over_stat(mut v, "sets", "${s.game.sets}", "SETS", ink, quiet)
@@ -526,12 +711,57 @@ fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
                 over_stat(mut v, "time", time_text(s.elapsed_ns), "TIME", ink, quiet)
             }
-            v.row("again", ui.Box {
-                w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center, gap: 7.0
-            }) { mut v =>
-                v.on_click(Msg.NewGame)
-                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
-                v.text("l", "Play Again", new_label)
+            if s.mode == MODE_MULTI {
+                v.text_box("final", final_scores, .Fill, .Hug, multi_line)
+            }
+            if is_third && s.score_saved {
+                v.col("saved_box", ui.Box { w: .Fill, h: .Hug, style: saved_style, align: .Center, justify: .Center }) { mut v =>
+                    v.text("saved", "Saved as ${s.score_name} — #${s.score_rank + 1u64}", saved_label)
+                }
+            }
+            if is_third && s.score_qualifies && !s.score_saved {
+                v.text("score_kicker", "TOP 10 — CHOOSE A NAME", score_kicker)
+                v.row("score_box", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.field(
+                        "name",
+                        "Your name",
+                        s.score_name,
+                        ui.FieldSpec { w: .Fill, h: .Fixed(44.0), style: field_style },
+                        |move value| Msg.SetScoreName { value }
+                    )
+                    v.row("save", ui.Box {
+                        w: .Fixed(92.0), h: .Fixed(44.0), style: save_box, align: .Center, justify: .Center
+                    }) { mut v =>
+                        v.on_click(Msg.SaveScore)
+                        v.text("l", "Save", save_label)
+                    }
+                }
+            }
+            if is_third {
+                v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+                    v.row("again", ui.Box {
+                        w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
+                    }) { mut v =>
+                        v.on_click(Msg.NewGame)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                        v.text("l", "Play Again", new_label)
+                    }
+                    v.row("scores", ui.Box {
+                        w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 7.0
+                    }) { mut v =>
+                        v.on_click(Msg.OpenLeaderboard)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_TROPHY))
+                        v.text("l", "Leaderboard", alt_label)
+                    }
+                }
+            } else {
+                v.row("again", ui.Box {
+                    w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center, gap: 7.0
+                }) { mut v =>
+                    v.on_click(Msg.NewGame)
+                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                    v.text("l", "Play Again", new_label)
+                }
             }
         }
     }
@@ -718,26 +948,204 @@ fn attribution_dialog(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
     }
 }
 
+fn limit_chip(mut v: ui.View<Msg>, key: str, label: str, selected: bool, move msg: Msg) {
+    let label_st = v.style(ui.Style {
+        font: font_center(12.5, ui.FACE_BOLD)
+        color: .Some(if selected { col_primary_ink() } else { col_ink() })
+    })
+    let box_st = v.style(ui.Style {
+        bg: .Some(if selected { col_gold() } else { rgba(0xFF_FFFF, 0.10) })
+        hover_bg: .Some(if selected { col_gold_hover() } else { rgba(0xFF_FFFF, 0.17) })
+        pressed_bg: .Some(if selected { col_gold_pressed() } else { rgba(0xFF_FFFF, 0.24) })
+        border_w: 1.0
+        border: .Some(if selected { col_gold() } else { rgba(0xFF_FFFF, 0.22) })
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    v.row(key, ui.Box {
+        w: .Fill, h: .Fixed(34.0), style: box_st, align: .Center, justify: .Center
+    }) { mut v =>
+        v.on_click(msg)
+        v.text("l", label, label_st)
+    }
+}
+
+/// Shared round-length picker for the options and multiplayer setup screens.
+fn section_label_font() -> ui.Font {
+    ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
+    }
+}
+
+fn length_picker(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let small_font = ui.Font {
+        letter_spacing: 0.9
+        ..ui.Font.aligned(9.0, ui.FACE_BOLD, .Center)
+    }
+    let head_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
+    }
+    let head_st = v.style(text_style(head_font, quiet))
+    let row_label_st = v.style(text_style(small_font, quiet))
+    let summary_st = v.style(text_style(font(12.5, ui.FACE_SEMIBOLD), col_mint()))
+    let card_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.07))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.17))
+        radius: 16.0
+    })
+    v.col("length", ui.Box {
+        w: .Fill, h: .Hug, gap: 8.0, style: card_st, pad: ui.Insets.all(11.0)
+    }) { mut v =>
+        v.row("length_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("label", "ROUND LENGTH", head_st)
+            v.text("summary", limit_summary(s), summary_st)
+        }
+        let times = time_choices()
+        v.row("time_row", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 6.0, align: .Center }) { mut v =>
+            v.col("time_l", ui.Box { w: .Fixed(46.0), h: .Fill, align: .Start, justify: .Center }) { mut v =>
+                v.text("l", "TIME", row_label_st)
+            }
+            for secs in times {
+                let selected = limit_kind(s) == LIMIT_TIME && limit_value(s) == secs
+                limit_chip(mut v, "time_$secs", time_choice_label(secs), selected, Msg.SetLimit { kind: LIMIT_TIME, value: secs })
+            }
+        }
+        let counts = count_choices(s.mode)
+        v.row("count_row", ui.Box { w: .Fill, h: .Fixed(34.0), gap: 6.0, align: .Center }) { mut v =>
+            v.col("count_l", ui.Box { w: .Fixed(46.0), h: .Fill, align: .Start, justify: .Center }) { mut v =>
+                v.text("l", count_section_label(s.mode), row_label_st)
+            }
+            for amount in counts {
+                let selected = limit_kind(s) == LIMIT_CARDS && limit_value(s) == amount
+                limit_chip(mut v, "count_$amount", count_choice_label(s.mode, amount), selected, Msg.SetLimit { kind: LIMIT_CARDS, value: amount })
+            }
+        }
+    }
+}
+
+fn options_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
+    let is_third = s.mode == MODE_FIND_THIRD
+    let title_text = if is_third { "Find the third" } else { "Full game" }
+    let detail_text = if is_third {
+        "Two cards of a set are given — pick the one that completes it. Finish the round, then see if your score makes the top 10."
+    } else {
+        "Find sets on the table. Extra cards are dealt when the table has no set. Choose how long the round lasts."
+    }
+    let start_text = if is_third { "Start round" } else { "Start game" }
+    let title_st = v.style(text_style(font(25.0, ui.FACE_BOLD), ink))
+    let detail_st = v.style(text_style(font(13.5, ui.FACE_MEDIUM), quiet))
+    let back_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.12))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let scores_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.12))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let scores_label = v.style(text_style(font_center(12.5, ui.FACE_BOLD), ink))
+    let start_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), col_primary_ink()))
+    let start_box = v.style(ui.Style {
+        bg: .Some(col_gold())
+        hover_bg: .Some(col_gold_hover())
+        pressed_bg: .Some(col_gold_pressed())
+        radius: 16.0
+        shadow_blur: 14.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.22
+        animate: true
+        transition: .Curve(motion.POP.enter)
+    })
+    v.col("options", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Start }) { mut v =>
+        v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
+            v.row("back", ui.Box {
+                w: .Fixed(34.0), h: .Fixed(34.0), style: back_box, align: .Center, justify: .Center
+            }) { mut v =>
+                v.on_click(Msg.BackHome)
+                v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+            }
+            v.text_box("title", title_text, .Fill, .Hug, title_st)
+            if is_third {
+                v.row("scores", ui.Box {
+                    w: .Hug, h: .Fixed(34.0), style: scores_box, align: .Center, justify: .Center,
+                    gap: 6.0, pad: ui.Insets.xy(11.0, 0.0)
+                }) { mut v =>
+                    v.on_click(Msg.OpenLeaderboard)
+                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_TROPHY))
+                    v.text("l", "Top 10", scores_label)
+                }
+            }
+        }
+        v.text_box("detail", detail_text, .Fill, .Hug, detail_st)
+        length_picker(mut v, s, ink, quiet)
+        let how_st = v.style(ui.Style {
+            bg: .Some(rgba(0xFF_FFFF, 0.06))
+            border_w: 1.0
+            border: .Some(rgba(0xFF_FFFF, 0.14))
+            radius: 16.0
+            pad: ui.Insets.all(13.0)
+        })
+        let how_label = v.style(text_style(section_label_font(), quiet))
+        let how_body = v.style(text_style(font(13.0, ui.FACE_MEDIUM), quiet))
+        let how_text = if is_third {
+            "Pick the card that completes the set with the two given cards. Your score is the number of correct answers; ties go to fewer misses, then a faster time. Finish the round to put a top-10 score on the saved leaderboard."
+        } else {
+            "Find sets of three cards on the table. Each set counts once in the stats bar. The round ends when the chosen deck is used up or the timer reaches zero."
+        }
+        v.col("how", ui.Box { w: .Fill, h: .Hug, style: how_st, align: .Start, gap: 6.0 }) { mut v =>
+            v.text("label", "HOW IT WORKS", how_label)
+            v.text_box("body", how_text, .Fill, .Hug, how_body)
+        }
+        v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+        }
+        v.row("start", ui.Box {
+            w: .Fill, h: .Fixed(54.0), style: start_box, align: .Center, justify: .Center, gap: 8.0
+        }) { mut v =>
+            v.on_click(Msg.StartMode(s.mode))
+            v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_PLAY))
+            v.text("l", start_text, start_label)
+        }
+    }
+}
+
 fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let title_style = v.style(text_style(font(25.0, ui.FACE_BOLD), ink))
     let count_style = v.style(text_style(font(12.5, ui.FACE_SEMIBOLD), quiet))
     let hint_style = v.style(text_style(font(13.0, ui.FACE_MEDIUM), quiet))
     let back_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.07))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.13))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.18))
+        bg: .Some(rgba(0xFF_FFFF, 0.12))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.19))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.26))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 11.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
     let field_style = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.075))
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.14))
+        border: .Some(rgba(0xFF_FFFF, 0.22))
         radius: 12.0
         font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD)
         color: .Some(ink)
-        pad: ui.Insets.xy(12.0, 0.0)
+        pad: ui.Insets.xy(12.0, 10.0)
     })
     let remove_box = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.05))
@@ -808,6 +1216,7 @@ fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 }
             }
         }
+        length_picker(mut v, s, ink, quiet)
         v.row("setup_buttons", ui.Box { w: .Fill, h: .Fixed(50.0), gap: 10.0 }) { mut v =>
             v.row("add", ui.Box {
                 w: .Fill, h: .Fill, style: add_box, align: .Center, justify: .Center, gap: 7.0
@@ -831,18 +1240,20 @@ fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
 
 fn mode_card(mut v: ui.View<Msg>, s: State, key: str, title_text: str, detail_text: str, mode: u64, icon_index: u64, box_st: ui.StyleId, title_st: ui.StyleId, detail_st: ui.StyleId) {
     let icon_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.06))
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.18))
         radius: 12.0
     })
     v.row(key, ui.Box {
         w: .Fill, h: .Hug, style: box_st, align: .Center, justify: .SpaceBetween, gap: 12.0,
         pad: ui.Insets.xy(16.0, 15.0)
     }) { mut v =>
-        v.on_click(Msg.StartMode(mode))
+        v.on_click(Msg.OpenMode(mode))
         v.row("icon_box", ui.Box {
-            w: .Fixed(38.0), h: .Fixed(38.0), style: icon_box, align: .Center, justify: .Center
+            w: .Fixed(40.0), h: .Fixed(40.0), style: icon_box, align: .Center, justify: .Center
         }) { mut v =>
-            v.image("icon", ui.Size { w: 22.0, h: 22.0 }, s.icon_image(icon_index))
+            v.image("icon", ui.Size { w: 23.0, h: 23.0 }, s.icon_image(icon_index))
         }
         v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Start }) { mut v =>
             v.text("title", title_text, title_st)
@@ -873,11 +1284,11 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let mode_title = v.style(text_style(font(18.0, ui.FACE_BOLD), ink))
     let mode_detail = v.style(text_style(font(12.5, ui.FACE_MEDIUM), quiet))
     let mode_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.075))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.11))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        bg: .Some(rgba(0xFF_FFFF, 0.095))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.14))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.18))
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.12))
+        border: .Some(rgba(0xFF_FFFF, 0.19))
         radius: 18.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
@@ -887,13 +1298,24 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let more_style = v.style(text_style(font(12.0, ui.FACE_MEDIUM), quiet))
     let check_label = v.style(text_style(font_center(12.5, ui.FACE_SEMIBOLD), quiet))
     let check_box = v.style(ui.Style {
-        bg: .Some(rgba(0xFF_FFFF, 0.055))
-        hover_bg: .Some(rgba(0xFF_FFFF, 0.11))
-        pressed_bg: .Some(rgba(0xFF_FFFF, 0.15))
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.17))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.24))
         border_w: 1.0
-        border: .Some(rgba(0xFF_FFFF, 0.12))
+        border: .Some(rgba(0xFF_FFFF, 0.20))
         radius: 12.0
-        opacity: if s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING { 0.55 } else { 1.0 }
+        opacity: if s.update_stage == UPDATE_CHECKING || s.update_stage == UPDATE_DOWNLOADING { 0.65 } else { 1.0 }
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let lb_label = v.style(text_style(font_center(12.5, ui.FACE_SEMIBOLD), ink))
+    let lb_box = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.10))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.17))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.24))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.20))
+        radius: 12.0
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
@@ -901,16 +1323,16 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     v.col("home", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Start, justify: .Start }) { mut v =>
         v.row("brand", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
             v.text("title", "SET", title_style)
-            v.text("tag", "PRACTICE", tag_style)
+            v.text("tag", "CARD GAME", tag_style)
         }
-        v.text_box("subtitle", "Choose a practice mode", .Fill, .Hug, subtitle_style)
+        v.text_box("subtitle", "Pick a game", .Fill, .Hug, subtitle_style)
         v.col("modes", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
             mode_card(
                 mut v,
                 s,
                 "mode_full",
                 "Full game",
-                "Find sets on the table. 81 cards, extra cards dealt when stuck, finish the deck.",
+                "Find sets on the table. Pick a time or card limit before you start.",
                 MODE_FULL,
                 ICON_LAYOUT_GRID,
                 mode_box,
@@ -922,7 +1344,7 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 s,
                 "mode_third",
                 "Find the third",
-                "Two cards of a set are given — pick the one card that completes it.",
+                "Two cards of a set are given — pick the completing card. Top 10 scores are saved.",
                 MODE_FIND_THIRD,
                 ICON_PUZZLE,
                 mode_box,
@@ -942,15 +1364,25 @@ fn home(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
                 mode_detail
             )
         }
-        v.row("check_update", ui.Box {
-            w: .Hug, h: .Fixed(36.0), style: check_box, align: .Center, justify: .Center, gap: 7.0,
-            pad: ui.Insets.xy(12.0, 0.0)
-        }) { mut v =>
-            v.on_click(Msg.CheckUpdate)
-            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_REFRESH))
-            v.text("l", check_text, check_label)
+        v.row("home_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.row("leaderboard", ui.Box {
+                w: .Hug, h: .Fixed(38.0), style: lb_box, align: .Center, justify: .Center, gap: 7.0,
+                pad: ui.Insets.xy(12.0, 0.0)
+            }) { mut v =>
+                v.on_click(Msg.OpenLeaderboard)
+                v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_TROPHY))
+                v.text("l", "Leaderboard", lb_label)
+            }
+            v.row("check_update", ui.Box {
+                w: .Fill, h: .Fixed(38.0), style: check_box, align: .Center, justify: .Center, gap: 7.0,
+                pad: ui.Insets.xy(12.0, 0.0)
+            }) { mut v =>
+                v.on_click(Msg.CheckUpdate)
+                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_REFRESH))
+                v.text("l", check_text, check_label)
+            }
         }
-        v.text_box("more", "More practice modes will land here.", .Fill, .Hug, more_style)
+        v.text_box("more", "Find-the-third top 10 scores are saved on this device.", .Fill, .Hug, more_style)
     }
 }
 
@@ -965,8 +1397,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root_style }) { mut v =>
         if s.screen == SCREEN_GAME && s.confirm == CONFIRM_NONE
-            && !(s.mode != MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished && !s.attribution_pending) {
+            && !(s.game.phase == setgame.Phase.Finished && !s.attribution_pending) {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
+        }
+        if s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.BackHome)
         }
         v.col("main", ui.Box {
             w: .Fill
@@ -986,6 +1421,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 home(mut v, s, ink, quiet)
             } else if s.screen == SCREEN_SETUP {
                 setup_screen(mut v, s, ink, quiet)
+            } else if s.screen == SCREEN_OPTIONS {
+                options_screen(mut v, s, ink, quiet)
+            } else if s.screen == SCREEN_LEADERBOARD {
+                leaderboard_screen(mut v, s, ink, quiet)
             } else {
                 top_bar(mut v, s, now, ink, quiet)
                 if s.mode == MODE_MULTI {
@@ -999,7 +1438,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 footer(mut v, s, ink, quiet)
             }
         }
-        if s.screen == SCREEN_GAME && s.mode != MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished
+        if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Finished
             && !s.attribution_pending {
             game_over(mut v, s, ink, quiet)
         }

@@ -1,9 +1,9 @@
-/// App state and update logic for the Set practice app.
+/// App state and update logic for the Set card game.
 namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.8.0"
+pub const APP_VERSION: str = "0.9.0"
 
 pub const FLASH_NONE: u64 = 0u64
 pub const FLASH_SET: u64 = 1u64
@@ -22,10 +22,31 @@ pub const UPDATE_UP_TO_DATE: u64 = 5u64
 pub const SCREEN_HOME: u64 = 0u64
 pub const SCREEN_GAME: u64 = 1u64
 pub const SCREEN_SETUP: u64 = 2u64
+pub const SCREEN_OPTIONS: u64 = 3u64
+pub const SCREEN_LEADERBOARD: u64 = 4u64
 
 pub const MODE_FULL: u64 = 0u64
 pub const MODE_FIND_THIRD: u64 = 1u64
 pub const MODE_MULTI: u64 = 2u64
+
+/// How a round ends: a count limit (cards in the deck / puzzles solved) or a time limit.
+pub const LIMIT_TIME: u64 = 1u64
+pub const LIMIT_CARDS: u64 = 2u64
+
+pub const END_NONE: u64 = 0u64
+pub const END_DECK: u64 = 1u64
+pub const END_TIME: u64 = 2u64
+pub const END_PUZZLES: u64 = 3u64
+
+pub const LIMIT_TIME_2_MIN: u64 = 120u64
+pub const LIMIT_TIME_5_MIN: u64 = 300u64
+pub const LIMIT_TIME_10_MIN: u64 = 600u64
+pub const FULL_CARDS_27: u64 = 27u64
+pub const FULL_CARDS_54: u64 = 54u64
+pub const FULL_CARDS_81: u64 = 81u64
+pub const THIRD_PUZZLES_10: u64 = 10u64
+pub const THIRD_PUZZLES_20: u64 = 20u64
+pub const THIRD_PUZZLES_30: u64 = 30u64
 
 pub const MAX_PLAYERS: u64 = 6u64
 pub const MAX_PLAYER_NAME_BYTES: u64 = 12u64
@@ -53,7 +74,9 @@ pub enum Msg {
     AskLeaveGame
     CancelConfirm
     ConfirmLeave
+    OpenMode(u64)
     StartMode(u64)
+    SetLimit { kind: u64, value: u64 }
     StartMultiGame
     BackHome
     SetPlayerName { id: u64, value: str }
@@ -71,6 +94,9 @@ pub enum Msg {
     InstallUpdate
     CheckUpdate
     PollUpdate(u64)
+    OpenLeaderboard
+    SetScoreName { value: str }
+    SaveScore
 }
 
 @derive(std.Json)
@@ -97,10 +123,27 @@ pub struct State {
     pub hint_c: u64 = 0u64
     pub seed: u64 = 1u64
     pub game_no: u64 = 1u64
-    /// Home menu (`SCREEN_HOME`) or an active practice screen (`SCREEN_GAME`).
+    /// Home menu (`SCREEN_HOME`) or an active game screen (`SCREEN_GAME`).
     pub screen: u64 = SCREEN_GAME
-    /// Practice mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`, `MODE_MULTI`).
+    /// Mode chosen on the home screen (`MODE_FULL`, `MODE_FIND_THIRD`, `MODE_MULTI`).
     pub mode: u64 = MODE_FULL
+    /// Per-mode round length preferences, set on the options/setup screen before a game.
+    pub full_limit_kind: u64 = LIMIT_CARDS
+    pub full_limit_value: u64 = FULL_CARDS_81
+    pub third_limit_kind: u64 = LIMIT_CARDS
+    pub third_limit_value: u64 = THIRD_PUZZLES_20
+    pub multi_limit_kind: u64 = LIMIT_CARDS
+    pub multi_limit_value: u64 = FULL_CARDS_81
+    /// Why the current round ended (`END_NONE` while playing).
+    pub end_reason: u64 = END_NONE
+    /// Local Find-the-third top 10 and the name used for the next qualifying score.
+    pub leaderboard: Leaderboard = Leaderboard {}
+    pub score_name: str = "Player"
+    pub score_qualifies: bool = false
+    pub score_saved: bool = false
+    pub score_rank: u64 = 0u64
+    /// Set when the local profile (leaderboard/preferences) changed and should be written.
+    pub profile_dirty: bool = false
     /// Which confirmation dialog is open (`CONFIRM_NONE`, `CONFIRM_NEW`, `CONFIRM_LEAVE`).
     pub confirm: u64 = CONFIRM_NONE
     /// Local multiplayer roster (created on the setup screen; scores reset per game).
@@ -157,6 +200,19 @@ pub struct State {
     pub icons: Vec<u32> = []
 }
 
+/// Persisted local profile: leaderboard, last used score name and round-length choices.
+@derive(std.Json)
+pub struct Profile {
+    pub leaderboard: Leaderboard = Leaderboard {}
+    pub score_name: str = "Player"
+    pub full_limit_kind: u64 = LIMIT_CARDS
+    pub full_limit_value: u64 = FULL_CARDS_81
+    pub third_limit_kind: u64 = LIMIT_CARDS
+    pub third_limit_value: u64 = THIRD_PUZZLES_20
+    pub multi_limit_kind: u64 = LIMIT_CARDS
+    pub multi_limit_value: u64 = FULL_CARDS_81
+}
+
 pub fn now_ns() -> u64 { std.perf.now_ns() }
 
 fn next_seed(seed: u64) -> u64 {
@@ -178,6 +234,52 @@ pub fn State.new_home(seed: u64) -> State {
     s.screen = SCREEN_HOME
     s.started_ns = 0u64
     s
+}
+
+/// Whether `(kind, value)` is one of the offered round-length presets for `mode`.
+pub fn valid_limit(mode: u64, kind: u64, value: u64) -> bool {
+    if kind == LIMIT_TIME {
+        return value == LIMIT_TIME_2_MIN || value == LIMIT_TIME_5_MIN || value == LIMIT_TIME_10_MIN
+    }
+    if kind == LIMIT_CARDS {
+        if mode == MODE_FIND_THIRD {
+            return value == THIRD_PUZZLES_10 || value == THIRD_PUZZLES_20 || value == THIRD_PUZZLES_30
+        }
+        return value == FULL_CARDS_27 || value == FULL_CARDS_54 || value == FULL_CARDS_81
+    }
+    false
+}
+
+pub fn limit_kind(s: State) -> u64 {
+    if s.mode == MODE_FIND_THIRD { return s.third_limit_kind }
+    if s.mode == MODE_MULTI { return s.multi_limit_kind }
+    s.full_limit_kind
+}
+
+pub fn limit_value(s: State) -> u64 {
+    if s.mode == MODE_FIND_THIRD { return s.third_limit_value }
+    if s.mode == MODE_MULTI { return s.multi_limit_value }
+    s.full_limit_value
+}
+
+/// Time limit in nanoseconds, or 0 when the round is count-limited.
+pub fn limit_time_ns(s: State) -> u64 {
+    if limit_kind(s) == LIMIT_TIME { limit_value(s) * 1_000_000_000u64 } else { 0u64 }
+}
+
+/// Open the pre-game options screen for Full game / Find the third.
+pub fn State.open_options(mut s: State, mode: u64) {
+    s.mode = if mode == MODE_FIND_THIRD { MODE_FIND_THIRD } else { MODE_FULL }
+    s.screen = SCREEN_OPTIONS
+    s.confirm = CONFIRM_NONE
+    s.attribution_pending = false
+    s.attribution_wait = false
+    s.attribution_mistake = false
+}
+
+pub fn State.open_leaderboard(mut s: State) {
+    s.screen = SCREEN_LEADERBOARD
+    s.confirm = CONFIRM_NONE
 }
 
 fn next_puzzle(mut s: State) {
@@ -229,9 +331,9 @@ fn start_multi(mut s: State, seed: u64) {
 /// Reset counters, timers and the timer animation for a fresh round of the current mode.
 fn reset(mut s: State, seed: u64) {
     s.seed = next_seed(seed)
-    s.game.restart(s.seed)
     s.started_ns = now_ns()
     s.elapsed_ns = 0u64
+    s.end_reason = END_NONE
     s.error = false
     s.hint_active = false
     s.flash = FLASH_NONE
@@ -244,6 +346,9 @@ fn reset(mut s: State, seed: u64) {
     s.attribution_mistake = false
     s.pending_flash = FLASH_SET
     s.last_finder = -1
+    s.score_qualifies = false
+    s.score_saved = false
+    s.score_rank = 0u64
     if s.mode == MODE_MULTI {
         for i in 0..s.players.len() { s.players[i].sets = 0i64 }
     }
@@ -256,14 +361,110 @@ fn reset(mut s: State, seed: u64) {
     s.clock_start_ns = 0u64
     s.clock_anim_no += 1u64
     if s.mode == MODE_FIND_THIRD {
+        s.game.restart(s.seed)
         next_puzzle(mut s)
     } else {
+        let cards = if limit_kind(s) == LIMIT_CARDS { limit_value(s) } else { setgame.DECK_SIZE }
+        s.game.restart_cards(s.seed, cards)
         s.options.clear()
         s.pair_a = setgame.Card.from_code(0u8)
         s.pair_b = setgame.Card.from_code(0u8)
         s.third = setgame.Card.from_code(0u8)
         s.answer_idx = 0u64
     }
+}
+
+/// Best-effort completion of a Find-the-third round: check the top 10 and prepare
+/// the name prompt. `elapsed_ns` must already be final.
+fn finish_find_third(mut s: State, reason: u64) {
+    if s.game.phase == setgame.Phase.Finished { return }
+    s.game.phase = .Finished
+    s.end_reason = reason
+    s.error = false
+    s.chosen_wrong = -1
+    s.hint_active = false
+    let trimmed = std.text.trim(s.score_name)
+    if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
+    let entry = ScoreEntry {
+        name: "${s.score_name}",
+        score: s.game.sets,
+        misses: s.game.mistakes,
+        time_ns: s.elapsed_ns,
+    }
+    s.score_rank = s.leaderboard.rank_for(entry)
+    s.score_qualifies = s.leaderboard.qualifies(entry)
+    s.score_saved = false
+}
+
+/// End a timed round once the clock reaches the chosen limit.
+fn maybe_time_up(mut s: State, now: u64) {
+    if s.screen != SCREEN_GAME || s.game.phase != setgame.Phase.Playing { return }
+    let limit = limit_time_ns(s)
+    if limit == 0u64 { return }
+    if elapsed_ns(s, now) < limit { return }
+    s.elapsed_ns = limit
+    s.game.clear_selection()
+    s.error = false
+    s.chosen_wrong = -1
+    s.hint_active = false
+    if s.mode == MODE_FIND_THIRD {
+        finish_find_third(mut s, END_TIME)
+    } else {
+        s.game.phase = .Finished
+        s.end_reason = END_TIME
+    }
+}
+
+/// Update the Find-the-third score name from UTF-8 bytes (used by the Android IME bridge).
+pub fn set_score_name(mut s: State, bytes: [u8]) {
+    let value = std.text.from_utf8_slice(bytes) ?? ""
+    if value.len() > 64u64 { return }
+    if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished
+        && !s.score_saved {
+        s.score_name = "${value}"
+    }
+}
+
+/// Encode the local profile for host persistence.
+pub fn profile_json(s: State) -> str {
+    let p = Profile {
+        leaderboard: s.leaderboard.clone()
+        score_name: "${s.score_name}"
+        full_limit_kind: s.full_limit_kind
+        full_limit_value: s.full_limit_value
+        third_limit_kind: s.third_limit_kind
+        third_limit_value: s.third_limit_value
+        multi_limit_kind: s.multi_limit_kind
+        multi_limit_value: s.multi_limit_value
+    }
+    std.json.encode(p)
+}
+
+fn clean_limit(mode: u64, kind: u64, value: u64, fallback_kind: u64, fallback_value: u64) -> (u64, u64) {
+    if valid_limit(mode, kind, value) { (kind, value) } else { (fallback_kind, fallback_value) }
+}
+
+/// Merge a persisted profile (leaderboard + preferences) loaded by the host into `s`.
+pub fn apply_profile(mut s: State, bytes: [u8]) {
+    if bytes.len() == 0u64 { return }
+    let text = std.text.from_utf8_slice(bytes) ?? ""
+    if text.len() == 0u64 { return }
+    let p: Profile = std.json.decode<Profile>(text) ?? return
+    p.leaderboard.entries.truncate(LEADERBOARD_MAX)
+    s.leaderboard = p.leaderboard
+    if p.score_name.len() > 0u64 && p.score_name.len() <= 64u64 {
+        s.score_name = "${p.score_name}"
+    }
+    let (fk, fv) = clean_limit(MODE_FULL, p.full_limit_kind, p.full_limit_value, LIMIT_CARDS, FULL_CARDS_81)
+    s.full_limit_kind = fk
+    s.full_limit_value = fv
+    let (tk, tv) = clean_limit(MODE_FIND_THIRD, p.third_limit_kind, p.third_limit_value, LIMIT_CARDS, THIRD_PUZZLES_20)
+    s.third_limit_kind = tk
+    s.third_limit_value = tv
+    let (mk, mv) = clean_limit(MODE_MULTI, p.multi_limit_kind, p.multi_limit_value, LIMIT_CARDS, FULL_CARDS_81)
+    s.multi_limit_kind = mk
+    s.multi_limit_value = mv
+    s.profile_dirty = false
 }
 
 /// Update a player's name from UTF-8 bytes (used by the Android native editor bridge).
@@ -350,6 +551,9 @@ fn leave_home(mut s: State) {
     s.attribution_pending = false
     s.attribution_wait = false
     s.attribution_mistake = false
+    s.score_qualifies = false
+    s.score_saved = false
+    s.score_rank = 0u64
 }
 
 /// Keep the rolling clock in step with the elapsed timer and request frames while a roll runs.
@@ -370,6 +574,7 @@ fn sync_clock(mut s: State, mut cmds: ui.Cmds<Msg>, now: u64) {
 }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    maybe_time_up(mut s, now_ns())
     match move msg {
         .Pick(idx) => {
             if s.screen != SCREEN_GAME || s.mode == MODE_FIND_THIRD || s.error || s.attribution_pending
@@ -386,6 +591,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.hint_no += 1u64
                     if s.game.phase == setgame.Phase.Finished {
                         s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
+                        if s.end_reason == END_NONE { s.end_reason = END_DECK }
                     }
                     let dealt = s.game.board.len() > before
                     if s.mode == MODE_MULTI {
@@ -428,10 +634,17 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.chosen_wrong = -1
                 s.hint_active = false
                 s.hint_no += 1u64
-                next_puzzle(mut s)
-                s.flash = FLASH_SET
-                s.flash_no += 1u64
-                cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                let done = limit_kind(s) == LIMIT_CARDS && s.game.sets >= limit_value(s)
+                if done {
+                    s.elapsed_ns = if now_ns() > s.started_ns { now_ns() - s.started_ns } else { s.elapsed_ns }
+                    finish_find_third(mut s, END_PUZZLES)
+                    s.flash = FLASH_NONE
+                } else {
+                    next_puzzle(mut s)
+                    s.flash = FLASH_SET
+                    s.flash_no += 1u64
+                    cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
+                }
             } else {
                 s.game.mistakes += 1u64
                 s.error = true
@@ -451,7 +664,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         }
         .AskLeaveGame => {
             if s.screen != SCREEN_GAME || s.attribution_pending || s.attribution_wait { return move cmds }
-            if s.mode != MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished {
+            if s.game.phase == setgame.Phase.Finished {
                 leave_home(mut s)
             } else {
                 s.confirm = CONFIRM_LEAVE
@@ -463,12 +676,36 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .ConfirmLeave => {
             if s.screen == SCREEN_GAME { leave_home(mut s) }
         }
+        .OpenMode(mode) => {
+            if s.screen == SCREEN_HOME {
+                if mode == MODE_MULTI {
+                    s.open_setup()
+                } else {
+                    s.open_options(mode)
+                }
+            }
+        }
         .StartMode(mode) => {
             if mode == MODE_MULTI {
                 s.open_setup()
-            } else {
+            } else if s.screen == SCREEN_OPTIONS || s.screen == SCREEN_HOME {
                 s.start_mode(mode, s.seed)
                 cmds.after(std.time.millis(TICK_MS), Msg.Tick(s.game_no))
+            }
+        }
+        .SetLimit { kind, value } => {
+            if (s.screen == SCREEN_OPTIONS || s.screen == SCREEN_SETUP) && valid_limit(s.mode, kind, value) {
+                if s.mode == MODE_FIND_THIRD {
+                    s.third_limit_kind = kind
+                    s.third_limit_value = value
+                } else if s.mode == MODE_MULTI {
+                    s.multi_limit_kind = kind
+                    s.multi_limit_value = value
+                } else {
+                    s.full_limit_kind = kind
+                    s.full_limit_value = value
+                }
+                s.profile_dirty = true
             }
         }
         .StartMultiGame => {
@@ -478,9 +715,43 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
         .BackHome => {
-            if s.screen == SCREEN_SETUP {
+            if s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD {
                 s.screen = SCREEN_HOME
                 s.confirm = CONFIRM_NONE
+            }
+        }
+        .OpenLeaderboard => {
+            if s.screen == SCREEN_HOME || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD
+                || (s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                    && s.game.phase == setgame.Phase.Finished) {
+                s.open_leaderboard()
+            }
+        }
+        .SetScoreName { value } => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished && !s.score_saved
+                && value.len() <= MAX_PLAYER_NAME_BYTES {
+                s.score_name = value.clone()
+            }
+        }
+        .SaveScore => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+                && s.game.phase == setgame.Phase.Finished && s.score_qualifies && !s.score_saved {
+                let trimmed = std.text.trim(s.score_name)
+                let name = if trimmed.len() == 0u64 { "Player" } else { trimmed }
+                let entry = ScoreEntry {
+                    name: "${name}",
+                    score: s.game.sets,
+                    misses: s.game.mistakes,
+                    time_ns: s.elapsed_ns,
+                }
+                if s.leaderboard.qualifies(entry) {
+                    let rank = s.leaderboard.add(entry)
+                    s.score_rank = rank
+                    s.score_saved = true
+                    s.score_name = "${name}"
+                    s.profile_dirty = true
+                }
             }
         }
         .SetPlayerName { id, value } => {
@@ -653,6 +924,45 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 /// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home` or `third`).
 pub fn demo_state(seed: u64, name: str) -> State {
     if name == "home" { return State.new_home(seed) }
+    if name == "options" {
+        let s = State.new_home(seed)
+        s.open_options(MODE_FULL)
+        return s
+    }
+    if name == "options_third" {
+        let s = State.new_home(seed)
+        s.open_options(MODE_FIND_THIRD)
+        return s
+    }
+    if name == "leaderboard" {
+        let s = State.new_home(seed)
+        let rows: [ScoreEntry; 8] = [
+            ScoreEntry { name: "Alice", score: 14u64, misses: 1u64, time_ns: 298_000_000_000u64 },
+            ScoreEntry { name: "Bob", score: 12u64, misses: 0u64, time_ns: 300_000_000_000u64 },
+            ScoreEntry { name: "Zoë", score: 11u64, misses: 2u64, time_ns: 297_000_000_000u64 },
+            ScoreEntry { name: "Mika", score: 10u64, misses: 1u64, time_ns: 280_000_000_000u64 },
+            ScoreEntry { name: "Sam", score: 9u64, misses: 3u64, time_ns: 299_000_000_000u64 },
+            ScoreEntry { name: "Rin", score: 8u64, misses: 0u64, time_ns: 302_000_000_000u64 },
+            ScoreEntry { name: "Ada", score: 7u64, misses: 1u64, time_ns: 299_000_000_000u64 },
+            ScoreEntry { name: "Liv", score: 6u64, misses: 2u64, time_ns: 245_000_000_000u64 },
+        ]
+        for i in 0..rows.len() { let _ = s.leaderboard.add(rows[i].clone()) }
+        s.score_name = "Alice"
+        s.screen = SCREEN_LEADERBOARD
+        return s
+    }
+    if name == "third_over" {
+        let s = State.new(seed)
+        s.start_mode(MODE_FIND_THIRD, seed)
+        s.game.sets = 7u64
+        s.game.mistakes = 2u64
+        s.game.hints = 1u64
+        s.elapsed_ns = 83_000_000_000u64
+        s.clock_secs = 83u64
+        s.clock_prev_secs = 83u64
+        finish_find_third(mut s, END_TIME)
+        return s
+    }
     if name == "third" || name == "third_hint" {
         let s = State.new(seed)
         s.start_mode(MODE_FIND_THIRD, seed)
@@ -792,6 +1102,7 @@ pub fn restore(bytes: [u8]) -> State {
     restored.update_check_requested = false
     restored.update_poll_no += 1u64
     restored.poll_updates = false
+    restored.profile_dirty = false
     restored.confirm = CONFIRM_NONE
     if restored.attribution_wait {
         restored.attribution_wait = false

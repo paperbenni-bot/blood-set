@@ -16,16 +16,17 @@ pub const ICON_PLUS: u64 = 9u64
 pub const ICON_PLAY: u64 = 10u64
 pub const ICON_TRASH: u64 = 11u64
 pub const ICON_REFRESH: u64 = 12u64
+pub const ICON_TROPHY: u64 = 13u64
 
-pub const ICON_COUNT: u64 = 13u64
+pub const ICON_COUNT: u64 = 14u64
 pub const ICON_PX: u64 = 64u64
 
 /// Fixed tint per icon slot (sRGB), matching how the views use it.
 fn icon_color(index: u64) -> (u8, u8, u8) {
     match index {
         ICON_CHEVRON_LEFT => (244u8, 248u8, 244u8),
-        ICON_CHEVRON_RIGHT => (157u8, 190u8, 180u8),
-        ICON_X => (157u8, 190u8, 180u8),
+        ICON_CHEVRON_RIGHT => (232u8, 243u8, 238u8),
+        ICON_X => (232u8, 243u8, 238u8),
         ICON_LIGHTBULB => (244u8, 248u8, 244u8),
         ICON_ROTATE_CCW => (18u8, 48u8, 43u8),
         ICON_DOWNLOAD => (18u8, 48u8, 43u8),
@@ -34,7 +35,8 @@ fn icon_color(index: u64) -> (u8, u8, u8) {
         ICON_USERS => (143u8, 231u8, 180u8),
         ICON_PLUS => (244u8, 248u8, 244u8),
         ICON_PLAY => (18u8, 48u8, 43u8),
-        ICON_TRASH => (255u8, 163u8, 155u8),
+        ICON_TRASH => (255u8, 173u8, 166u8),
+        ICON_TROPHY => (255u8, 200u8, 87u8),
         _ => (143u8, 231u8, 180u8),
     }
 }

@@ -87,6 +87,13 @@ pub struct Game {
 /// A shuffled game: twelve cards on the board, the other 69 in the deck, and at
 /// least one set showing (three more cards are dealt while the board has none).
 pub fn Game.fresh(seed: u64) -> Game {
+    Game.fresh_cards(seed, DECK_SIZE)
+}
+
+/// A shuffled game limited to the first `cards` cards of a full deck (clamped to
+/// `START_BOARD..=DECK_SIZE`). The round ends when those cards are used up.
+pub fn Game.fresh_cards(seed: u64, cards: u64) -> Game {
+    let total = std.num.min<u64>(DECK_SIZE, std.num.max<u64>(START_BOARD, cards))
     let rng = std.rand.seeded(seed)
     let deck: Vec<Card> = []
     for i in 0..DECK_SIZE { deck.push(Card.from_code(i.to_u8())) }
@@ -95,6 +102,10 @@ pub fn Game.fresh(seed: u64) -> Game {
     for _ in 0..START_BOARD {
         let card = deck.pop() ?? Card.from_code(0u8)
         board.push(card)
+    }
+    while board.len() + deck.len() > total {
+        let dropped = deck.pop() ?? Card.from_code(0u8)
+        let _ = dropped
     }
     let g = Game { board, deck }
     g.deal_until_set()
@@ -226,8 +237,13 @@ pub fn Game.hint(mut g: Game) -> Option<(u64, u64, u64)> {
     found
 }
 
-/// Start over with a new shuffle.
+/// Start over with a new shuffle using the full 81-card deck.
 pub fn Game.restart(mut g: Game, seed: u64) {
+    g.restart_cards(seed, DECK_SIZE)
+}
+
+/// Start over with a new shuffle limited to `cards` cards.
+pub fn Game.restart_cards(mut g: Game, seed: u64, cards: u64) {
     g.board.clear()
     g.deck.clear()
     g.selected.clear()
@@ -235,7 +251,7 @@ pub fn Game.restart(mut g: Game, seed: u64) {
     g.mistakes = 0u64
     g.hints = 0u64
     g.phase = .Playing
-    let next = Game.fresh(seed)
+    let next = Game.fresh_cards(seed, cards)
     g.board = next.board
     g.deck = next.deck
     g.phase = next.phase

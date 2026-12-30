@@ -1,10 +1,11 @@
-# Set Practice
+# Set
 
 The card game **Set** for Android and Linux, written in [Blood](https://github.com/anomalyco/blood) (0.0.26).
 
 Find three cards on which every attribute — shape, colour, shading and count — is either
-the same on all three cards or different on all three. The app is a practice table: it
-keeps score, times you, counts mistakes and can highlight a set when you are stuck.
+the same on all three cards or different on all three. This is the full card game: pick a
+time or card limit, play solo or pass-and-play with up to six players, race a saved
+Find-the-third top 10, and get progressive hints when you are stuck.
 
 **Download:** [Android APK](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk)
 · [Linux x86_64 binary](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64)
@@ -12,7 +13,7 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.8.0. The game rules and UI are covered by 43 host tests (`blood test`), CI
+> Status: v0.9.0. The game rules and UI are covered by 47 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -21,11 +22,11 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/home.png" width="30%" alt="Home menu with Full game, Find the third, Multiplayer and Check for updates">
+  <img src="screenshots/home.png" width="30%" alt="Home menu with Full game, Find the third, Multiplayer, Leaderboard and Check for updates">
   &nbsp;
-  <img src="screenshots/setup.png" width="30%" alt="Multiplayer setup: editable player list with Add player and Start game">
+  <img src="screenshots/options.png" width="30%" alt="Game options: choose a time limit or card/puzzle count before starting">
   &nbsp;
-  <img src="screenshots/multi.png" width="30%" alt="Multiplayer game with player scores under the compact stats bar">
+  <img src="screenshots/leaderboard.png" width="30%" alt="Saved Find-the-third top 10 leaderboard">
 </p>
 <p align="center">
   <img src="screenshots/game.png" width="23%" alt="Full game: compact stats bar with separators, deck board">
@@ -44,11 +45,13 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
   <img src="screenshots/picked.png" width="30%" alt="Two cards picked, outlined in gold">
 </p>
 <p align="center">
-  <img src="screenshots/invalid.png" width="30%" alt="A wrong triple turns red">
+  <img src="screenshots/invalid.png" width="23%" alt="A wrong triple turns red">
   &nbsp;
-  <img src="screenshots/confirm.png" width="30%" alt="New Game confirmation popup">
+  <img src="screenshots/confirm.png" width="23%" alt="New Game confirmation popup">
   &nbsp;
-  <img src="screenshots/game-over.png" width="30%" alt="Game over panel with the final stats">
+  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with the final stats">
+  &nbsp;
+  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt and saved leaderboard button">
 </p>
 <p align="center">
   <img src="screenshots/update.png" width="40%" alt="Update banner at the top with an Install button">
@@ -57,24 +60,37 @@ keeps score, times you, counts mistakes and can highlight a set when you are stu
 These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
 layout and drawing code that ships in the Android APK. The states are produced by
-`--demo <state>` through the same update/pick code (`home`, `setup`, `multi`, `who`,
-`who_wrong`, `wrong`, `fresh`, `third`, `third_hint`, `picked`, `hint`, `invalid`,
-`confirm`, `over`, `update`).
+`--demo <state>` through the same update/pick code (`home`, `options`, `options_third`,
+`leaderboard`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `fresh`, `third`,
+`third_hint`, `third_over`, `picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
 
 ## What it does
 
-- **Full 81-card deck.** 12 cards face up; when the table has no set, 3 more are dealt
-  automatically. Found sets are replaced from the deck, and the game ends when the deck
-  is empty and no set is left.
+- **Timed or card-limited rounds, chosen before you start.** Every mode goes through a
+  small pre-game options screen (Multiplayer shares it with the player setup). Choose a
+  time limit (2, 5 or 10 minutes) or a count limit: a 27, 54 or 81-card deck for Full game
+  and Multiplayer, or 10, 20 or 30 puzzles for Find the third. Full game still deals 12
+  cards face up and deals 3 more when the table has no set; with the 81-card default the
+  round ends when the deck is empty and no set is left, while timed rounds end with
+  “Time's up!” at zero.
 - **Set rules in the type system.** A card is a base-3 code: shape (diamond, oval,
   squiggle), colour (red, green, purple), shading (solid, striped, open), count (1–3).
   Three cards form a set when every attribute sums to 0 mod 3.
-- **Home menu and practice modes.** The app opens on a home menu with three modes:
-  **Full game** (the 81-card table below), **Find the third** (two cards of a set are
+- **Home menu and modes.** The app opens on a home menu with three modes:
+  **Full game** (the shared Set table below), **Find the third** (two cards of a set are
   given; pick the one completing card from six options — correct answers advance to a
-  fresh pair, wrong picks count a miss and clear; endless practice) and **Multiplayer**
-  (local shared-table play, below). More modes can be added as further `MODE_*` constants
-  and home cards.
+  fresh pair, wrong picks count a miss and clear, and the round ends at the chosen puzzle
+  or time limit) and **Multiplayer** (local shared-table play, below). The home menu also
+  links to the saved **Leaderboard** and the manual update check.
+- **Find-the-third top 10 leaderboard.** Scores are correct answers, with fewer misses and
+  then a faster time as tie-breakers. When a finished round would enter the top 10 (and
+  the score is above zero) the game-over panel asks for a name — prefilled with the last
+  name you used, editable in the normal text field — and saves it with **Save**. The top
+  10 list is viewable from home, the Find-the-third options screen and the game-over
+  panel. Leaderboard, last score name and round-length preferences are persisted locally:
+  on Android through the C host in the app's private internal storage (`profile.json`, no
+  extra Java), on Linux in `$XDG_CACHE_HOME/set-practice/profile.json` (usually
+  `~/.cache/set-practice/profile.json`).
 - **Multiplayer (2–6 players, shared table).** Choosing Multiplayer opens a setup screen
   first: edit each player's name in a real text field (with IME/caret/undo support),
   add players (up to 6) or remove them (minimum 2). Start game opens the full 81-card
@@ -93,11 +109,15 @@ layout and drawing code that ships in the Android APK. The states are produced b
   so it can go negative), clears the wrong selection, flashes “Wrong set — −1 for
   <name>” and ticks the total MISSES counter. New Game and Play Again reset all player
   scores but keep the roster; hints, misses and the clock are table-wide.
-- **Mobile text entry for names.** On Android, tapping a player-name field focuses the
-  Blood field and opens the system keyboard through a small Java IME bridge
-  (`ImeBridge.java`, a hidden real `EditText`/`InputConnection` attached to the activity
-  decor). The bridge streams UTF-8 text changes back to the focused Blood field as event
-  202; Blood still draws the field and owns the name value (12-character limit), and the
+- **Mobile text entry for names.** On Android, tapping a player-name field or the
+  leaderboard name field focuses the Blood field and opens the system keyboard through a
+  small Java IME bridge (`ImeBridge.java`, a hidden real `EditText`/`InputConnection`
+  attached to the activity decor). The bridge streams the full UTF-8 text plus the
+  UTF-16 selection (anchor/caret) as event 202; Blood applies the text and selection, then
+  pushes its own caret/selection back so typing in the middle, selection and keyboard
+  cursor gestures (such as holding the space bar and sliding) stay in sync. Blood still
+  draws the field and owns the name value (12-character limit); the name field has proper
+  vertical padding so the blood-drawn caret is text-height instead of field-height. The
   activity uses `adjustResize`. This exists because the vendored `NativeActivity` host
   has no `InputConnection` of its own.
 - **Leaving asks too.** The back/menu button in the game (and system Back / Escape on
@@ -112,9 +132,13 @@ layout and drawing code that ships in the Android APK. The states are produced b
   roll vertically on a clipped wheel (old digit slides up and out, new digit slides up
   from below with a soft edge fade) and settles with an ease-out curve; reduced-motion
   snaps the values.
-- **Practice feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
+- **In-game feedback.** Sets found, misses, hints used and elapsed time; a wrong triple
   turns red and clears after 800 ms; a found set flashes a banner (and tells you when
   three extra cards were dealt).
+- **Higher-contrast, clearly layered UI.** Secondary text is brighter, surfaces and
+  borders are stronger, icons use brighter tints (including a gold Lucide trophy for
+  leaderboards), and full-screen overlays (game over, confirmations, attribution zones)
+  sit on darker backdrops so the modal layer clearly wins over the dimmed screen below.
 - **Hints nudge instead of solving.** In **Full game** hints are progressive: the first
   press outlines just one card of a set (status: “one blue card is part of a set”), the
   second press adds the second card, and the third press reveals the set — the hint level
@@ -131,20 +155,23 @@ layout and drawing code that ships in the Android APK. The states are produced b
   or **“Update check failed”** (dismissable ×). Linux writes a request for its long-lived
   updater worker and polls the status file; Android calls the Java `manualCheck` shim and
   receives the result as event 201.
-- **Consistent icons.** Menu/back, mode cards, multiplayer controls, Hint, New Game,
-  Install, dismiss, refresh and Play Again use a vendored subset of
+- **Consistent icons.** Menu/back, mode cards, Leaderboard, multiplayer controls, Hint,
+  New Game, Install, dismiss, refresh and Play Again use a vendored subset of
   [Lucide](https://lucide.dev) (ISC License): clean 24×24 line icons rasterised at build
-  time into tinted textures — no more ad-hoc chevrons and × text glyphs.
+  time into tinted textures — including the trophy icon, with no ad-hoc chevrons or ×
+  text glyphs.
 - **Animations from Blood's `pkg/motion`.** Cards fade/slide in when dealt and pop to
   1.04× when selected or 0.96× on a mistake; replacement cards keyed by card code pop in;
   the status line and game-over panel fade/slide in; buttons and the update banner use
   spring transitions (reduced-motion settings snap geometry as usual).
-- **No dead ends.** A game-over panel shows the final stats and a Play Again button.
+- **No dead ends.** A game-over panel shows why the round ended, the final stats, Play
+  Again, and — for Find the third — the top-10 name prompt and a Leaderboard button.
 - **Safe areas on notched phones.** The Android host reports the status bar, display
   cutout and navigation bar insets to the app, which pads the header and footer so the
   title stays clear of a camera notch (and the buttons stay above the gesture bar).
 - **Survives rotation and process death.** The game is serialised to JSON for Android's
-  instance-state snapshot and restored on open.
+  instance-state snapshot and restored on open; the local profile (leaderboard, score
+  name, round-length prefs) is stored separately and survives app restarts.
 - **Auto-updater.** A small hint appears at the top when a newer GitHub release exists;
   the update downloads in the background and its **Install** button installs it:
   - **Linux:** the new `set-practice-linux-x86_64` is written over the running executable
@@ -182,10 +209,13 @@ chmod +x set-practice-linux-x86_64
 ./set-practice-linux-x86_64 --headless-render out.png --frames 2
 ```
 
-The Linux updater writes its status/download to `$XDG_CACHE_HOME/set-practice` (usually
-`~/.cache/set-practice`). Installing over a system-wide binary needs write permission;
-otherwise the banner reports that the update failed. `SET_PRACTICE_UPDATE_API` can point
-the checker at a mirror or local test server.
+The Linux updater and local profile write to `$XDG_CACHE_HOME/set-practice` (usually
+`~/.cache/set-practice`): `update-status`/`update-request` for the updater and
+`profile.json` for the leaderboard and preferences. Installing over a system-wide binary
+needs write permission; otherwise the banner reports that the update failed.
+`SET_PRACTICE_UPDATE_API` can point the checker at a mirror or local test server; release
+asset and legacy state names (`set-practice.apk`, `set-practice-linux-x86_64`,
+`set-practice` cache dir) are kept stable so existing installs keep updating.
 
 ## Website and `version.json`
 
@@ -196,10 +226,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.8.0",
-  "versionCode": 10,
-  "tag": "v0.8.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.8.0",
+  "version": "0.9.0",
+  "versionCode": 11,
+  "tag": "v0.9.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.9.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -223,31 +253,32 @@ game targets Android and Linux.
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
   game_tests.blood       13 unit tests (rules, deck, random play-out, restarts, find-third)
-  state.blood            State, Msg, update (modes, confirmation, clock), snapshot/restore
+  leaderboard.blood      top-10 ScoreEntry/Leaderboard ranking and insertion
+  state.blood            State, Msg, update (modes, limits, confirmation, clock), profile, snapshot/restore
   theme.blood            colours, fonts and text styles
   layout.blood           grid fitting, clock digits/progress, status text/token, banner visibility
   view.blood             header, stats, cards, board, footer, update banner, game over
   symbols.blood          SVG symbol definitions + decode baked masks into 27 GPU textures
   symbol_masks.blood     generated by tools/masks: 9 base64 alpha masks (no runtime SVG)
   icons.blood            Lucide icon slots, tints and mask -> texture upload
-  icon_masks.blood       generated by tools/icons: 13 base64 alpha masks (64×64)
+  icon_masks.blood       generated by tools/icons: 14 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
-  ui_tests.blood         27 headless UI tests (real scene, fake shell + text)
+  ui_tests.blood         31 headless UI tests (real scene, fake shell + text)
   updater_tests.blood    3 updater/version tests
 tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
 tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
 third_party/lucide/      Lucide ISC License text
 site/index.html          static download page (no JavaScript) deployed to GitHub Pages
 app/                     set_android — the Android NativeActivity package
-  main.blood             AndroidApp.h exports + updater check/install hooks on top of ui.android
+  main.blood             AndroidApp.h exports, updater hooks, IME text/selection sync, profile load/save
   package.blood          ffi link: Blood ui deps + the C23 host sources
   AndroidManifest.xml, res/   manifest (permissions, receiver) and adaptive icon
   android/               AndroidApp.h + host/ from Blood 0.0.26 (MIT), locally patched
-                         (safe-area insets + updater bridge); see HOST_PATCH.md
+                         (safe-area insets, updater, IME and profile-store helpers); see HOST_PATCH.md
   android/java/          small Java host shims: updater (GitHub + PackageInstaller) and IME bridge
   ui_host_abi.h etc.     Blood ui host headers (MIT)
 linux/                   set_linux — native desktop window + background auto-updater
-  main.blood             window loop, 500 ms tick, background updater worker, install/restart
+  main.blood             window loop, 500 ms tick, background updater worker, install/restart, profile load/save
   updater.blood          GitHub release check, manual-check requests, download, replace, respawn
 scripts/build-apk.sh     Blood cdylib + javac/d8 -> aapt2 -> zipalign -> apksigner
 scripts/build-site.sh    manifest version -> dist/site/{index.html,version.json}
@@ -311,9 +342,9 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ./build/set-linux --demo hint --headless-render hint.png --frames 2
 ```
 
-`--demo` accepts `home`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `fresh`
-(default), `third`, `third_hint`, `picked`, `invalid`, `hint`, `over`, `confirm`,
-`update`, `checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
+`--demo` accepts `home`, `options`, `options_third`, `leaderboard`, `setup`, `multi`,
+`who`, `who_wrong`, `wrong`, `fresh` (default), `third`, `third_hint`, `third_over`,
+`picked`, `invalid`, `hint`, `over`, `confirm`, `update`, `checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
 updater and are deterministic. Install only the static archive
 (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
 shared library beside the archive would be preferred and the binary would then need it at
@@ -339,7 +370,7 @@ WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.26 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (43 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (47 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.26; builds the single-file
@@ -357,7 +388,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.8.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.9.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -383,16 +414,17 @@ export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.2.12479018"
 ```
 
 The script cross-compiles the cdylib with
-`blood build setapp.main --release --emit cdylib --target android-arm64`, compiles the two
-updater Java classes with `javac` and `d8` into `classes.dex`, then packages and signs the
-APK with `aapt2`, `zipalign -P 16` and `apksigner`. It points `BLOOD_CC` at the NDK's
+`blood build setapp.main --release --emit cdylib --target android-arm64`, compiles the
+Java host shims (`UpdateBridge`/`UpdateReceiver`, `ImeBridge`) with `javac`
+and `d8` into `classes.dex`, then packages and signs the APK with `aapt2`, `zipalign -P 16`
+and `apksigner`. It points `BLOOD_CC` at the NDK's
 `aarch64-linux-android28-clang` so the C23 host is compiled with the NDK sysroot. Set
 `SIGNING_KEYSTORE` and `SIGNING_PASSWORD` to sign with your own key.
 
 ## Tests
 
 ```sh
-blood test     # 43 tests, all on the host, no Android tools or GPU needed
+blood test     # 47 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -405,12 +437,13 @@ presented coordinates, advances timers, plays a game to the end, restarts from t
 game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
-progressive-hint/correct flow, the full-game 1→2→3 card hint stages, the New Game and
-Leave confirmation cancel/confirm paths (including Escape/Back), the multiplayer setup
-(add/remove/edit player fields, start), who-found/wrong-triple attribution (full-screen
-zone grid, corner taps, the mistake animation delay before zones open, negative scores,
-a full game to the end with per-player totals and Play Again resetting scores, IME name
-bytes), the manual update-check
+progressive-hint/correct flow, the round-length option screens and card/time limits, the
+Find-the-third top-10 prompt and saved score, the leaderboard/profile round-trip, the
+full-game 1→2→3 card hint stages, the New Game and Leave confirmation cancel/confirm
+paths (including Escape/Back), the multiplayer setup (add/remove/edit player fields,
+start), who-found/wrong-triple attribution (full-screen zone grid, corner taps, the
+mistake animation delay before zones open, negative scores, a full game to the end with
+per-player totals and Play Again resetting scores, IME name bytes), the manual update-check
 checking/up-to-date/failed states and
 poll timer, and verifies that a clock second change paints two rolling digit faces with
 edge fade and requests roll frames, and round-trips the snapshot (clearing runtime

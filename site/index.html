@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b2a26">
-<title>Set Practice — download for Android and Linux</title>
+<title>Set — card game for Android and Linux</title>
 <style>
   * { box-sizing: border-box }
   :root { color-scheme: dark; }
@@ -40,11 +40,11 @@
   .btn:hover { background: #ffd474; }
   .btn.alt { background: #ffffff14; color: #f4f8f4; border: 1px solid #ffffff26; }
   .btn.alt:hover { background: #ffffff22; }
-  .meta { margin-top: 12px; color: #7fa99f; font-size: 12px; }
+  .meta { margin-top: 12px; color: #a3c4ba; font-size: 12px; }
   code { color: #8fe7b4; font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
   footer {
     margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px 16px;
-    color: #7fa99f; font-size: 12.5px;
+    color: #a3c4ba; font-size: 12.5px;
   }
   a.text { color: #8fe7b4; text-decoration: none; font-weight: 600; }
   a.text:hover { text-decoration: underline; }
@@ -54,22 +54,22 @@
 <main>
   <header>
     <h1>SET</h1>
-    <span class="tag">PRACTICE</span>
+    <span class="tag">CARD GAME</span>
     <span class="version">v{{VERSION}} (build {{VERSION_CODE}})</span>
   </header>
-  <p class="sub">The card game Set, written in Blood — one shared game core for Android and Linux. Practice the full 81-card table, find-the-third drills, or play local pass-and-play multiplayer.</p>
+  <p class="sub">The card game Set, written in Blood — one shared game core for Android and Linux. Play a timed or card-limited full game, race the Find-the-third top 10, or play local pass-and-play multiplayer.</p>
 
   <div class="modes">
     <section class="card">
       <h2>Android</h2>
-      <p>Signed APK for arm64-v8a phones. Needs Android 9 (API 28) or newer with Vulkan 1.1. Includes the built-in updater and a home-screen update check.</p>
+      <p>Signed APK for arm64-v8a phones. Needs Android 9 (API 28) or newer with Vulkan 1.1. Full game, Find the third with a saved local top 10, local multiplayer, the built-in updater and a home-screen update check.</p>
       <a class="btn" href="https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk">Download set-practice.apk</a>
       <div class="meta">Enable “install unknown apps” when opening the APK. Version v{{VERSION}}.</div>
     </section>
 
     <section class="card">
       <h2>Linux x86_64</h2>
-      <p>One self-contained executable with wgpu-native and the Blood runtime linked in. Needs a Vulkan driver and the usual desktop libraries (Wayland/X11, xkbcommon, FreeType, HarfBuzz, Fontconfig).</p>
+      <p>One self-contained executable with wgpu-native and the Blood runtime linked in. The same modes, round lengths and saved leaderboard; resident files stay under <code>~/.cache/set-practice</code>. Needs a Vulkan driver and the usual desktop libraries (Wayland/X11, xkbcommon, FreeType, HarfBuzz, Fontconfig).</p>
       <a class="btn" href="https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64">Download set-practice-linux-x86_64</a>
       <div class="meta"><code>chmod +x set-practice-linux-x86_64 &amp;&amp; ./set-practice-linux-x86_64</code> · Version v{{VERSION}}.</div>
     </section>

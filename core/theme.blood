@@ -7,7 +7,7 @@ pub fn rgba(hex: u32, a: f32) -> ui.Color { ui.Color.from_rgb(hex, a) }
 pub fn col_bg_top() -> ui.Color { rgb(0x17493F) }
 pub fn col_bg_bottom() -> ui.Color { rgb(0x082824) }
 pub fn col_ink() -> ui.Color { rgb(0xF4F8F4) }
-pub fn col_quiet() -> ui.Color { rgb(0x9DBEB4) }
+pub fn col_quiet() -> ui.Color { rgb(0xBBD6CD) }
 pub fn col_gold() -> ui.Color { rgb(0xFFC857) }
 pub fn col_gold_hover() -> ui.Color { rgb(0xFFD474) }
 pub fn col_gold_pressed() -> ui.Color { rgb(0xEFB141) }
@@ -23,6 +23,7 @@ pub fn col_selected_edge() -> ui.Color { rgb(0xF5A623) }
 pub fn col_error_edge() -> ui.Color { rgb(0xF0605A) }
 pub fn col_hint_edge() -> ui.Color { rgb(0x2E9BE0) }
 pub fn col_panel() -> ui.Color { rgb(0x123C35) }
+pub fn col_banner() -> ui.Color { rgb(0x0D2C27) }
 
 /// Accent colour for local multiplayer player `idx` (dot and setup swatch).
 pub fn col_player(idx: u64) -> ui.Color {

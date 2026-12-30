@@ -2,7 +2,7 @@
 /// cdylib with the Blood game from `set_core`.
 Package {
     name: "set_android"
-    version: "0.8.0"
+    version: "0.9.0"
     entry: "setapp.main"
     deps: [
         Dep { name: "set_core", source: .Path { path: "../core" } },
@@ -28,8 +28,11 @@ Package {
             "Java_io_github_paperbennibot_set_UpdateBridge_nativeStatus",
             "blood_android_ime_show",
             "blood_android_ime_hide",
-            "blood_android_ime_text",
-            "Java_io_github_paperbennibot_set_ImeBridge_nativeText",
+            "blood_android_ime_select",
+            "blood_android_ime_edit",
+            "Java_io_github_paperbennibot_set_ImeBridge_nativeEdit",
+            "blood_android_store_load",
+            "blood_android_store_save",
         ]
         common: Link {
             c_sources: [

@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -56,7 +57,8 @@
 // (1 downloading, 2 ready, 3 failed) and the text payload is the release tag.
 // `setapp.blood_android_event` handles kind 201.
 #define BLOOD_ANDROID_EV_UPDATE             201u
-// App-defined wire event: UTF-8 text from the Java ImeBridge for the focused field.
+// App-defined wire event: full UTF-8 text + UTF-16 selection from the Java ImeBridge.
+// `a` = selection anchor (UTF-16 units), `b` = caret (UTF-16 units).
 #define BLOOD_ANDROID_EV_IME_TEXT           202u
 
 #ifndef AMOTION_EVENT_FLAG_CANCELED
@@ -1180,7 +1182,41 @@ BLOOD_ANDROID_EXPORT uint64_t blood_android_ime_hide(uint64_t handle) {
     return ok ? 1uLL : 0uLL;
 }
 
-BLOOD_ANDROID_EXPORT void blood_android_ime_text(uint64_t env_raw, uint64_t arr_raw) {
+// Move the hidden EditText's selection to the Blood field's caret/selection.
+BLOOD_ANDROID_EXPORT uint64_t blood_android_ime_select(
+    uint64_t handle, int32_t start, int32_t end) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    ANativeActivity *activity = host->activity;
+    bool ok = false;
+    if (activity != NULL && activity->clazz != NULL) {
+        bool attached = false;
+        JNIEnv *env = blood_android_jni_env(activity, &attached);
+        if (env != NULL) {
+            jclass cls = blood_android_app_class(
+                env, activity->clazz, "io.github.paperbennibot.set.ImeBridge");
+            if (cls != NULL) {
+                jmethodID method = (*env)->GetStaticMethodID(
+                    env, cls, "select", "(Landroid/content/Context;II)V");
+                if (!blood_android_jni_clear_exception(env) && method != NULL) {
+                    (*env)->CallStaticVoidMethod(
+                        env, cls, method, activity->clazz, (jint)start, (jint)end);
+                    ok = !blood_android_jni_clear_exception(env);
+                }
+                (*env)->DeleteLocalRef(env, cls);
+            }
+            if (attached) {
+                JavaVM *vm = activity->vm;
+                if (vm != NULL) (void)(*vm)->DetachCurrentThread(vm);
+            }
+        }
+    }
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
+BLOOD_ANDROID_EXPORT void blood_android_ime_edit(
+    uint64_t env_raw, uint64_t arr_raw, int32_t sel_start, int32_t sel_end) {
     JNIEnv *env = (JNIEnv *)env_raw;
     jbyteArray arr = (jbyteArray)arr_raw;
     if (env == NULL || arr == NULL) return;
@@ -1208,13 +1244,78 @@ BLOOD_ANDROID_EXPORT void blood_android_ime_text(uint64_t env_raw, uint64_t arr_
         host,
         BLOOD_ANDROID_EV_IME_TEXT,
         0u,
-        0,
-        0,
+        (int32_t)sel_start,
+        (int32_t)sel_end,
         blood_android_mono_ns(),
         buf,
         (size_t)len,
         true);
     (void)blood_android_unpin(host);
+}
+
+// --- Local profile store (leaderboard/preferences in app internal storage) ---
+
+static bool blood_android_profile_path(ANativeActivity *activity, char *out, size_t cap) {
+    if (activity == NULL || activity->internalDataPath == NULL ||
+        activity->internalDataPath[0] == '\0') {
+        return false;
+    }
+    int n = snprintf(out, cap, "%s/profile.json", activity->internalDataPath);
+    return n > 0 && (size_t)n < cap;
+}
+
+BLOOD_ANDROID_EXPORT uint64_t blood_android_store_load(
+    uint64_t handle, uint8_t *out, uint64_t cap) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    char path[1024];
+    uint64_t result = 0uLL;
+    if (blood_android_profile_path(host->activity, path, sizeof(path))) {
+        FILE *f = fopen(path, "rb");
+        if (f != NULL) {
+            if (fseek(f, 0, SEEK_END) == 0) {
+                long size = ftell(f);
+                if (size > 0 && size <= 64L * 1024L && fseek(f, 0, SEEK_SET) == 0) {
+                    result = (uint64_t)size;
+                    if (out != NULL && cap >= (uint64_t)size) {
+                        size_t got = fread(out, 1u, (size_t)size, f);
+                        if (got != (size_t)size) result = 0uLL;
+                    }
+                }
+            }
+            fclose(f);
+        }
+    }
+    (void)blood_android_unpin(host);
+    return result;
+}
+
+BLOOD_ANDROID_EXPORT uint64_t blood_android_store_save(
+    uint64_t handle, const uint8_t *data, uint64_t len) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    if (len > 64u * 1024u) { (void)blood_android_unpin(host); return 0uLL; }
+    char path[1024];
+    char tmp[1088];
+    bool ok = false;
+    if (blood_android_profile_path(host->activity, path, sizeof(path))) {
+        int n = snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+        if (n > 0 && (size_t)n < sizeof(tmp)) {
+            FILE *f = fopen(tmp, "wb");
+            if (f != NULL) {
+                bool wrote = len == 0u || fwrite(data, 1u, (size_t)len, f) == (size_t)len;
+                bool flushed = fflush(f) == 0;
+                bool closed = fclose(f) == 0;
+                if (wrote && flushed && closed && rename(tmp, path) == 0) {
+                    ok = true;
+                } else {
+                    (void)remove(tmp);
+                }
+            }
+        }
+    }
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
 }
 
 // --- Auto-updater bridge (Java UpdateBridge <-> Blood event 201) ---

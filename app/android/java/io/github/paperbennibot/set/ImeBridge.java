@@ -18,18 +18,22 @@ import java.nio.charset.StandardCharsets;
 /**
  * NativeActivity has no InputConnection, so the system keyboard cannot type into it
  * directly. This bridge attaches a tiny hidden EditText to the activity's decor view,
- * focuses it to open the real IME, and streams UTF-8 text changes back to Blood's
- * focused field. Blood still draws and owns the field; this only supplies the Android
- * editor connection.
+ * focuses it to open the real IME, and streams full UTF-8 text plus UTF-16 selection
+ * changes back to Blood's focused field. Blood still draws and owns the field; this
+ * only supplies the Android editor connection (composition, cursor gestures, selection).
  */
 public final class ImeBridge {
     private static EditText editor;
     private static boolean seeding = false;
+    private static boolean syncing = false;
+    private static String lastText = "";
+    private static int lastStart = 0;
+    private static int lastEnd = 0;
 
     private ImeBridge() {
     }
 
-    private static native void nativeText(byte[] utf8);
+    private static native void nativeEdit(byte[] utf8, int start, int end);
 
     static {
         try {
@@ -38,11 +42,48 @@ public final class ImeBridge {
         }
     }
 
+    private static final class BridgeEditText extends EditText {
+        BridgeEditText(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onSelectionChanged(int selStart, int selEnd) {
+            super.onSelectionChanged(selStart, selEnd);
+            emit();
+        }
+    }
+
+    private static void remember() {
+        if (editor == null) return;
+        lastText = editor.getText().toString();
+        lastStart = Math.max(0, editor.getSelectionStart());
+        lastEnd = Math.max(0, editor.getSelectionEnd());
+    }
+
+    private static void emit() {
+        if (editor == null || seeding || syncing) return;
+        try {
+            String text = editor.getText().toString();
+            int len = text.length();
+            int start = editor.getSelectionStart();
+            int end = editor.getSelectionEnd();
+            if (start < 0 || start > len) start = len;
+            if (end < 0 || end > len) end = len;
+            if (text.equals(lastText) && start == lastStart && end == lastEnd) return;
+            lastText = text;
+            lastStart = start;
+            lastEnd = end;
+            nativeEdit(text.getBytes(StandardCharsets.UTF_8), start, end);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void ensureEditor(Context context) {
         if (editor != null) {
             return;
         }
-        EditText edit = new EditText(context);
+        BridgeEditText edit = new BridgeEditText(context);
         edit.setSingleLine(true);
         edit.setFilters(new InputFilter[] { new InputFilter.LengthFilter(12) });
         edit.setInputType(InputType.TYPE_CLASS_TEXT
@@ -69,13 +110,7 @@ public final class ImeBridge {
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (seeding) {
-                    return;
-                }
-                try {
-                    nativeText(s.toString().getBytes(StandardCharsets.UTF_8));
-                } catch (Throwable ignored) {
-                }
+                emit();
             }
         });
         editor = edit;
@@ -101,11 +136,14 @@ public final class ImeBridge {
             try {
                 if (!text.contentEquals(editor.getText())) {
                     editor.setText(text);
+                }
+                if (editor.getSelectionStart() < 0 || editor.getSelectionEnd() < 0) {
                     editor.setSelection(editor.getText().length());
                 }
             } finally {
                 seeding = false;
             }
+            remember();
             editor.setVisibility(View.VISIBLE);
             editor.requestFocus();
             InputMethodManager imm =
@@ -114,6 +152,25 @@ public final class ImeBridge {
                 imm.restartInput(editor);
                 imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
             }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Move the hidden editor's selection to match Blood's caret (UTF-16 units). */
+    public static void select(Context context, int start, int end) {
+        try {
+            if (editor == null) return;
+            int len = editor.getText().length();
+            int s = Math.max(0, Math.min(start, len));
+            int e = Math.max(0, Math.min(end, len));
+            if (editor.getSelectionStart() == s && editor.getSelectionEnd() == e) return;
+            syncing = true;
+            try {
+                editor.setSelection(s, e);
+            } finally {
+                syncing = false;
+            }
+            remember();
         } catch (Throwable ignored) {
         }
     }

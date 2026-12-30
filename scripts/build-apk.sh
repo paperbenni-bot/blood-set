@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a signed arm64-v8a APK of the Set practice app.
+# Builds a signed arm64-v8a APK of the Set card game app.
 #
 # Needs: blood 0.0.26 (on PATH), ANDROID_HOME with platforms;android-34 and
 # build-tools;35.0.0, ANDROID_NDK_HOME (NDK r27 or newer), a JDK (javac for the
@@ -59,7 +59,7 @@ else
   export SIGNING_PASSWORD=android
   keytool -genkeypair -keystore "$keystore" -alias "$alias" -keyalg RSA -keysize 2048 \
     -validity 10000 -storepass:env SIGNING_PASSWORD -keypass:env SIGNING_PASSWORD \
-    -dname "CN=Set Practice Debug" >/dev/null 2>&1
+    -dname "CN=Set Debug" >/dev/null 2>&1
 fi
 "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
   --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD \

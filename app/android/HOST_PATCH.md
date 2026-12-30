@@ -35,22 +35,48 @@ here is a delta over that upstream snapshot. Re-apply it when updating the vendo
 `NativeActivity` has no `InputConnection`, and the vendored host only toggles
 `InputMethodManager` visibility. `native_activity.c` therefore adds:
 
-- event kind `BLOOD_ANDROID_EV_IME_TEXT 202u` (UTF-8 text payload).
-- `blood_android_ime_show(handle, text, len)`, `blood_android_ime_hide(handle)` and
-  `blood_android_ime_text(env, byte_array)` wired through the `AndroidImeHost` extern
-  service; `blood_android_ime_show` caches the host frame token so the Java main-thread
-  callback can dispatch event 202 through `blood_android_dispatch_pinned`.
+- event kind `BLOOD_ANDROID_EV_IME_TEXT 202u`: full UTF-8 text payload plus the hidden
+  editor's UTF-16 selection in `a` (anchor) and `b` (caret).
+- `blood_android_ime_show(handle, text, len)`, `blood_android_ime_hide(handle)`,
+  `blood_android_ime_select(handle, start, end)` (Blood caret -> hidden editor) and
+  `blood_android_ime_edit(env, byte_array, start, end)` (Java -> Blood event 202) wired
+  through the `AndroidImeHost` extern service. `show` caches the host frame token so the
+  Java main-thread callback can dispatch event 202 through `blood_android_dispatch_pinned`.
 - The exported Blood JNI wrapper
-  `Java_io_github_paperbennibot_set_ImeBridge_nativeText(env, cls, byte_array)` (listed in
-  `app/package.blood` `ffi.symbols` so the cdylib version script exports it).
+  `Java_io_github_paperbennibot_set_ImeBridge_nativeEdit(env, cls, byte_array, start, end)`
+  (listed in `app/package.blood` `ffi.symbols` so the cdylib version script exports it).
 
-`ImeBridge.java` attaches a 1×1 transparent `EditText` to the activity decor on first
-focus, seeds it with the focused field's current UTF-8 name, and calls
-`InputMethodManager.showSoftInput` on it. Its `TextWatcher` sends UTF-8 bytes to the
-native wrapper (seeding guarded so programmatic fills do not echo). `hide()` clears focus
-and hides the IME. `app/main.blood` tracks the focused player field (`screen == SETUP`
-plus the field `ui.Id`) and drives show/hide; `EV_IME_TEXT` updates `State.players` via
-`setui.set_player_name`. `AndroidManifest.xml` sets `windowSoftInputMode="adjustResize"`.
+`ImeBridge.java` attaches a 1×1 transparent `BridgeEditText` (an `EditText` subclass) to
+the activity decor on first focus, seeds it with the focused field's current UTF-8 text,
+and calls `InputMethodManager.showSoftInput` on it. Its `TextWatcher` and
+`onSelectionChanged` send the full text plus UTF-16 selection through `nativeEdit` when
+the snapshot actually changed (seeding/syncing guarded so programmatic updates do not
+echo); this carries space-bar cursor slides and selection changes back to Blood.
+`select()` moves the hidden editor's selection without echoing. `hide()` clears focus and
+hides the IME.
+
+`app/main.blood` tracks the focused field: player-name fields in setup and the
+Find-the-third leaderboard name field on the game-over panel. `EV_IME_TEXT` updates the
+name (`setui.set_player_name` / `setui.set_score_name`) and queues the incoming selection;
+on the next frame Blood applies it with `ui.ios.EV_SELECT` (UTF-16 offsets against the
+newly laid out field), and normally pushes its shown `ime_cursor` selection back with
+`AndroidImeHost.select` so tapping inside a field also moves the editor caret. The
+player-name and score-name field styles use explicit vertical padding so Blood's drawn
+caret is text-height instead of the full 42 pt field height. `AndroidManifest.xml` sets
+`windowSoftInputMode="adjustResize"`.
+
+## Local profile store (internal storage <-> Blood)
+
+- `blood_android_store_load(handle, out, cap)` reads `<activity->internalDataPath>/profile.json`
+  into Blood's buffer and returns the byte length (or 0 when missing/unreadable).
+- `blood_android_store_save(handle, data, len)` writes the JSON to `profile.json.tmp` in the
+  same directory and atomically renames it over `profile.json`.
+- Both are wired through the `AndroidStoreHost` extern service in `app/main.blood`. On the
+  first event the app loads the profile once and merges it with `setui.apply_profile`;
+  whenever `State.profile_dirty` is set (leaderboard save or round-length change), it calls
+  `setui.profile_json` and saves. The JSON schema lives in Blood (`Profile` in
+  `core/state.blood`); no Java is involved, the C host just stores the bytes in the app's
+  private data directory.
 
 ## Java shims (`app/android/java/io/github/paperbennibot/set/`)
 
@@ -65,6 +91,7 @@ plus the field `ui.Id`) and drives show/hide; `EV_IME_TEXT` updates `State.playe
 - `UpdateReceiver.java`: receives the PackageInstaller session status; starts the system's
   pending-user-action install confirmation or reports failure to the Blood app via native
   status.
+- `ImeBridge.java`: hidden `BridgeEditText`/`InputConnection` bridge described above.
 - `AndroidManifest.xml`: `INTERNET` and `REQUEST_INSTALL_PACKAGES` permissions, the
   non-exported `UpdateReceiver`, and `classes.dex` packaged by `scripts/build-apk.sh`
   (the manifest no longer sets `android:hasCode="false"`).

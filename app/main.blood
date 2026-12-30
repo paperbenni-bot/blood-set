@@ -14,7 +14,8 @@ const EV_INSETS: u32 = 200u32
 /// 2 ready, 3 failed), text = release tag.
 const EV_UPDATE: u32 = 201u32
 
-/// Wire event from the Java IME bridge: UTF-8 text for the focused player-name field.
+/// Wire event from the Java IME bridge: full UTF-8 text + UTF-16 selection
+/// (`a` = anchor, `b` = caret) for the focused text field.
 const EV_IME_TEXT: u32 = 202u32
 
 /// Host-only platform shim (C -> Java UpdateBridge); not present in core.
@@ -26,24 +27,37 @@ extern service AndroidUpdateHost {
 }
 
 /// Host-only IME shim (C -> Java ImeBridge): NativeActivity has no InputConnection,
-/// so a small hidden EditText owns the real Android editor and streams UTF-8 updates.
+/// so a small hidden EditText owns the real Android editor and streams UTF-8 text
+/// plus UTF-16 selection updates. Blood draws the field and syncs its caret back.
 extern service AndroidImeHost {
     fn show(handle: u64, text: [u8]) -> u64 = "blood_android_ime_show"
     fn hide(handle: u64) -> u64 = "blood_android_ime_hide"
-    fn text(env: u64, arr: u64) = "blood_android_ime_text"
+    fn select(handle: u64, start: i32, end: i32) -> u64 = "blood_android_ime_select"
+    fn edit(env: u64, arr: u64, start: i32, end: i32) = "blood_android_ime_edit"
 }
 
-/// JNI entry point called by Java `ImeBridge.nativeText(byte[] utf8)`.
-@export("Java_io_github_paperbennibot_set_ImeBridge_nativeText")
-pub fn ime_bridge_native_text(env: u64, cls: u64, arr: u64) {
+/// Host-only profile store shim (internal storage) for the local leaderboard
+/// and round-length preferences.
+extern service AndroidStoreHost {
+    fn load(handle: u64, mut out: [u8]) -> u64 = "blood_android_store_load"
+    fn save(handle: u64, data: [u8]) -> u64 = "blood_android_store_save"
+}
+
+/// JNI entry point called by Java `ImeBridge.nativeEdit(byte[] utf8, int start, int end)`.
+@export("Java_io_github_paperbennibot_set_ImeBridge_nativeEdit")
+pub fn ime_bridge_native_edit(env: u64, cls: u64, arr: u64, start: i32, end: i32) {
     let _ = cls
     provide { AndroidImeHost } {
-        AndroidImeHost.text(env, arr)
+        AndroidImeHost.edit(env, arr, start, end)
     }
 }
 
 fn player_name_field_id(pid: u64) -> ui.Id {
     ui.key("root").child("main").child("setup").child("player_list").child("row_$pid").child("name")
+}
+
+fn score_name_field_id() -> ui.Id {
+    ui.key("root").child("over").child("panel").child("score_box").child("name")
 }
 
 /// JNI entry point called by Java `UpdateBridge.nativeStatus(int stage, String tag)`
@@ -63,8 +77,19 @@ struct App {
     armed: bool = false
     symbols_ready: bool = false
     update_started: bool = false
+    profile_loaded: bool = false
+    /// Focused field: 0 none, 1 player-name field (`ime_pid`), 2 leaderboard name field.
+    ime_kind: u64 = 0u64
     ime_pid: u64 = 0u64
     ime_active: bool = false
+    /// Incoming selection from Android (UTF-16 anchor/caret), applied after the frame
+    /// that lays out the new text.
+    ime_pending_sel: bool = false
+    ime_sel_a: i32 = 0i32
+    ime_sel_b: i32 = 0i32
+    /// Last selection pushed from Blood's shown field cursor to the hidden EditText.
+    ime_sent_a: i32 = -1i32
+    ime_sent_b: i32 = -1i32
 }
 
 @export("blood_android_open")
@@ -107,9 +132,28 @@ pub fn blood_android_event(
             }
         }
         app.state.reduce_motion = reduce_motion
+        if !app.profile_loaded {
+            app.profile_loaded = true
+            let buf: [u8; 4096] = [0u8; 4096]
+            let need: u64 = provide { AndroidStoreHost } {
+                AndroidStoreHost.load(handle, mut buf)
+            }
+            if need > 0u64 && need <= 4096u64 {
+                setui.apply_profile(mut app.state, buf[0..need])
+                app.dirty = true
+                app.surface.inner.window.invalidate()
+            }
+        }
         if kind == EV_IME_TEXT {
-            if app.ime_pid != 0u64 && app.state.screen == setui.SCREEN_SETUP {
-                setui.set_player_name(mut app.state, app.ime_pid, text)
+            if app.ime_active {
+                if app.ime_kind == 1u64 && app.ime_pid != 0u64 && app.state.screen == setui.SCREEN_SETUP {
+                    setui.set_player_name(mut app.state, app.ime_pid, text)
+                } else if app.ime_kind == 2u64 {
+                    setui.set_score_name(mut app.state, text)
+                }
+                app.ime_pending_sel = true
+                app.ime_sel_a = a
+                app.ime_sel_b = b
                 app.dirty = true
                 app.surface.inner.window.invalidate()
             }
@@ -164,30 +208,54 @@ pub fn blood_android_event(
             app.dirty = true
             app.surface.inner.window.invalidate()
         }
-        // Keep the real Android EditText bridge in step with the focused roster field.
+        if app.state.profile_dirty {
+            let json = setui.profile_json(app.state)
+            let ok: u64 = provide { AndroidStoreHost } {
+                AndroidStoreHost.save(handle, std.bytes.of_str(json))
+            }
+            if ok != 0u64 { app.state.profile_dirty = false }
+        }
+        // Keep the real Android EditText bridge in step with the focused text field
+        // (player names in setup, or the Find-the-third leaderboard name prompt).
         let focused = app.surface.inner.window.focused()
+        let found_kind: u64 = 0u64
         let found_pid: u64 = 0u64
         let found_name = ""
-        if app.state.screen == setui.SCREEN_SETUP && !focused.is_none() {
-            for i in 0..app.state.players.len() {
-                let pid = app.state.players[i].id
-                if player_name_field_id(pid) == focused {
-                    found_pid = pid
-                    found_name = "${app.state.players[i].name}"
+        if !focused.is_none() {
+            if app.state.screen == setui.SCREEN_SETUP {
+                for i in 0..app.state.players.len() {
+                    let pid = app.state.players[i].id
+                    if player_name_field_id(pid) == focused {
+                        found_kind = 1u64
+                        found_pid = pid
+                        found_name = "${app.state.players[i].name}"
+                    }
                 }
+            } else if app.state.screen == setui.SCREEN_GAME && app.state.mode == setui.MODE_FIND_THIRD
+                && app.state.game.phase == setgame.Phase.Finished && focused == score_name_field_id() {
+                found_kind = 2u64
+                found_name = "${app.state.score_name}"
             }
         }
-        if found_pid != 0u64 {
-            if !app.ime_active || app.ime_pid != found_pid || kind == ui.engine.EV_UP {
+        if found_kind != 0u64 {
+            if !app.ime_active || app.ime_kind != found_kind || app.ime_pid != found_pid
+                || kind == ui.engine.EV_UP {
                 app.ime_active = true
+                app.ime_kind = found_kind
                 app.ime_pid = found_pid
+                app.ime_sent_a = -1i32
+                app.ime_sent_b = -1i32
                 provide { AndroidImeHost } {
                     let _ = AndroidImeHost.show(handle, std.bytes.of_str(found_name))
                 }
             }
         } else if app.ime_active {
             app.ime_active = false
+            app.ime_kind = 0u64
             app.ime_pid = 0u64
+            app.ime_pending_sel = false
+            app.ime_sent_a = -1i32
+            app.ime_sent_b = -1i32
             provide { AndroidImeHost } {
                 let _ = AndroidImeHost.hide(handle)
             }
@@ -195,6 +263,35 @@ pub fn blood_android_event(
         if kind == ui.engine.EV_TICK {
             provide { ui.WindowHost } {
                 ui.android.Surface.frame_with(mut app.surface, app.state, handle, setui.draw)
+            }
+            if app.ime_active && app.ime_pending_sel {
+                // Apply the Android selection (UTF-16 offsets) to the newly laid out field.
+                let sel_ev = ui.engine.HostEvent {
+                    kind: ui.ios.EV_SELECT
+                    mods: 0u32
+                    a: app.ime_sel_a
+                    b: app.ime_sel_b
+                    t_ns: now_ns
+                }
+                ui.android.route_with(mut app.surface.inner.window, mut app.state, sel_ev, setui.draw, setui.on)
+                app.ime_pending_sel = false
+                app.surface.inner.window.invalidate()
+                app.dirty = true
+            } else if app.ime_active {
+                let cur = app.surface.inner.window.slab.shown.ime_cursor
+                if cur.active != 0u32 {
+                    let sa = cur.sel_start.to_i32()
+                    let sb = cur.sel_end.to_i32()
+                    if sa != app.ime_sent_a || sb != app.ime_sent_b {
+                        let ok: u64 = provide { AndroidImeHost } {
+                            AndroidImeHost.select(handle, sa, sb)
+                        }
+                        if ok != 0u64 {
+                            app.ime_sent_a = sa
+                            app.ime_sent_b = sb
+                        }
+                    }
+                }
             }
         }
         let dirty = app.dirty

@@ -4,7 +4,7 @@
 namespace gen_icons
 
 const ICON_PX: u64 = 64u64
-const ICON_COUNT: u64 = 13u64
+const ICON_COUNT: u64 = 14u64
 
 priv fn base64_encode(bytes: [u8]) -> str {
     let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -50,6 +50,7 @@ fn icon_body(index: u64) -> str {
     else if index == 10u64 { "<path d='M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z'/>" }
     else if index == 11u64 { "<path d='M10 11v6'/> <path d='M14 11v6'/> <path d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/> <path d='M3 6h18'/> <path d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/>" }
     else if index == 12u64 { "<path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/> <path d='M21 3v5h-5'/> <path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/> <path d='M8 16H3v5'/>" }
+    else if index == 13u64 { "<path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/> <path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/> <path d='M4 22h16'/> <path d='M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22'/> <path d='M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22'/> <path d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/>" }
     else { "" }
 }
 

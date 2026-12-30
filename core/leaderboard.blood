@@ -1,0 +1,62 @@
+/// Local Find-the-third leaderboard: top 10 scores, ordered by correct answers
+/// (descending), then fewer misses, then faster time.
+namespace setui
+
+pub const LEADERBOARD_MAX: u64 = 10u64
+pub const SCORE_NAME_BYTES: u64 = 12u64
+
+@derive(Eq, std.Json)
+pub struct ScoreEntry {
+    pub name: str = ""
+    pub score: u64 = 0u64
+    pub misses: u64 = 0u64
+    pub time_ns: u64 = 0u64
+}
+
+/// True when `a` ranks ahead of `b` on the leaderboard.
+pub fn ScoreEntry.ahead_of(a: ScoreEntry, b: ScoreEntry) -> bool {
+    if a.score != b.score { return a.score > b.score }
+    if a.misses != b.misses { return a.misses < b.misses }
+    a.time_ns < b.time_ns
+}
+
+@derive(std.Json)
+pub struct Leaderboard {
+    pub entries: Vec<ScoreEntry> = []
+}
+
+/// Zero-based position `entry` would occupy (entries ahead of it), from 0..=len.
+pub fn Leaderboard.rank_for(lb: Leaderboard, entry: ScoreEntry) -> u64 {
+    let i: u64 = 0u64
+    while i < lb.entries.len() {
+        if !lb.entries[i].ahead_of(entry) { break }
+        i += 1u64
+    }
+    i
+}
+
+/// A score qualifies for the top 10 when it is positive and ranks within 10 entries.
+pub fn Leaderboard.qualifies(lb: Leaderboard, entry: ScoreEntry) -> bool {
+    if entry.score == 0u64 { return false }
+    lb.rank_for(entry) < LEADERBOARD_MAX
+}
+
+/// Insert `entry` in ranked order, trimming to the top 10. Returns its zero-based rank
+/// or `LEADERBOARD_MAX` when it did not make the cut.
+pub fn Leaderboard.add(mut lb: Leaderboard, entry: ScoreEntry) -> u64 {
+    let rank = lb.rank_for(entry)
+    if rank >= LEADERBOARD_MAX { return LEADERBOARD_MAX }
+    lb.entries.push(entry.clone())
+    let i = lb.entries.len() - 1u64
+    while i > rank {
+        let tmp = lb.entries[i].clone()
+        lb.entries[i] = lb.entries[i - 1u64].clone()
+        lb.entries[i - 1u64] = tmp
+        i -= 1u64
+    }
+    while lb.entries.len() > LEADERBOARD_MAX {
+        let dropped = lb.entries.pop() ?? ScoreEntry {}
+        let _ = dropped
+    }
+    rank
+}

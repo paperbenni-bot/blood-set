@@ -93,8 +93,50 @@ pub fn attribution_grid(n: u64) -> (u64, u64) {
     }
 }
 
+/// Round-length preset values shown as chips for `mode`.
+pub fn count_choices(mode: u64) -> [u64; 3] {
+    if mode == MODE_FIND_THIRD { [THIRD_PUZZLES_10, THIRD_PUZZLES_20, THIRD_PUZZLES_30] }
+    else { [FULL_CARDS_27, FULL_CARDS_54, FULL_CARDS_81] }
+}
+
+pub fn time_choices() -> [u64; 3] {
+    [LIMIT_TIME_2_MIN, LIMIT_TIME_5_MIN, LIMIT_TIME_10_MIN]
+}
+
+pub fn time_choice_label(seconds: u64) -> str {
+    let mins = seconds / 60u64
+    "$mins min"
+}
+
+pub fn misses_text(n: u64) -> str {
+    if n == 1u64 { "1 miss" } else { "$n misses" }
+}
+
+/// Label for the count-limit chips: cards for Full/Multi, puzzles for Find the third.
+pub fn count_choice_label(mode: u64, value: u64) -> str {
+    if mode == MODE_FIND_THIRD { "$value puzzles" } else { "$value cards" }
+}
+
+pub fn count_section_label(mode: u64) -> str {
+    if mode == MODE_FIND_THIRD { "PUZZLES" } else { "CARDS" }
+}
+
+/// Short one-line description of the selected round length for the options screen.
+pub fn limit_summary(s: State) -> str {
+    if limit_kind(s) == LIMIT_TIME {
+        let mins = limit_value(s) / 60u64
+        return "$mins minute time limit"
+    }
+    if s.mode == MODE_FIND_THIRD { return "${limit_value(s)} puzzles" }
+    return "${limit_value(s)}-card deck"
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
+        if s.game.phase == setgame.Phase.Finished {
+            if s.end_reason == END_TIME { return "Time's up!" }
+            return "Round complete!"
+        }
         if s.error { return "Not the third card — try again" }
         if s.flash == FLASH_SET { return "Correct! Next pair" }
         if s.flash == FLASH_HINT {
@@ -135,6 +177,7 @@ pub fn status_text(s: State) -> str {
     }
     if s.flash == FLASH_HINT { return hint_text(s) }
     if s.game.phase == setgame.Phase.Finished {
+        if s.end_reason == END_TIME { return "Time's up!" }
         if s.game.board.is_empty() { return "Every last card found a set" }
         return "No sets left on the table"
     }
@@ -165,7 +208,7 @@ pub fn status_token(s: State) -> u64 {
         3u64
     } else if s.flash == FLASH_HINT {
         4u64
-    } else if s.screen == SCREEN_GAME && s.mode == MODE_FULL && s.game.phase == setgame.Phase.Finished {
+    } else if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Finished {
         5u64
     } else if s.hint_active {
         6u64
@@ -190,6 +233,6 @@ pub fn status_token(s: State) -> u64 {
 /// Whether the update banner takes a row at the top of the current screen.
 pub fn update_banner_visible(s: State) -> bool {
     if s.update_stage == UPDATE_NONE || s.update_dismissed { return false }
-    if s.screen == SCREEN_HOME || s.screen == SCREEN_SETUP { return true }
+    if s.screen != SCREEN_GAME { return true }
     s.game.phase == setgame.Phase.Playing
 }

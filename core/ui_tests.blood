@@ -413,8 +413,14 @@ test "home menu starts the full game or find-the-third and returns home" {
     let third = modes.child("mode_third")
     let .Some((fx, fy)) = center_of(w, full) else { assert false; return }
     let .Some((tx, ty)) = center_of(w, third) else { assert false; return }
-    // Find the third starts a puzzle with six options.
+    // Find the third opens its round-length options first, then Start begins a puzzle.
     tap(mut w, mut st, tx, ty)
+    assert st.screen == setui.SCREEN_OPTIONS
+    assert st.mode == setui.MODE_FIND_THIRD
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let start = ui.key("root").child("main").child("options").child("start")
+    let .Some((ox, oy)) = center_of(w, start) else { assert false; return }
+    tap(mut w, mut st, ox, oy)
     assert st.screen == setui.SCREEN_GAME
     assert st.mode == setui.MODE_FIND_THIRD
     assert st.options.len() == 6u64
@@ -446,6 +452,12 @@ test "home menu starts the full game or find-the-third and returns home" {
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let .Some((fx2, fy2)) = center_of(w, full) else { assert false; return }
     tap(mut w, mut st, fx2, fy2)
+    assert st.screen == setui.SCREEN_OPTIONS
+    assert st.mode == setui.MODE_FULL
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let start_full = ui.key("root").child("main").child("options").child("start")
+    let .Some((fx3, fy3)) = center_of(w, start_full) else { assert false; return }
+    tap(mut w, mut st, fx3, fy3)
     assert st.screen == setui.SCREEN_GAME
     assert st.mode == setui.MODE_FULL
     assert st.game.board.len() >= 12u64
@@ -698,7 +710,7 @@ test "manual update check shows checking, up to date and dismisses" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     assert setui.update_banner_visible(st) == false
-    let check_id = ui.key("root").child("main").child("home").child("check_update")
+    let check_id = ui.key("root").child("main").child("home").child("home_actions").child("check_update")
     let .Some((cx, cy)) = center_of(w, check_id) else { assert false; return }
     tap(mut w, mut st, cx, cy)
     assert st.update_stage == setui.UPDATE_CHECKING
@@ -863,4 +875,208 @@ test "multiplayer wrong triple asks who picked it and subtracts a point" {
     tap(mut w, mut st, wx, wy)
     assert st.players[1].sets == 0i64
     assert st.players[0].sets == 0i64
+}
+
+test "round length options set time or card limits before the game" {
+    let st = setui.State.new_home(51u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let modes = ui.key("root").child("main").child("home").child("modes")
+    let .Some((fx, fy)) = center_of(w, modes.child("mode_full")) else { assert false; return }
+    tap(mut w, mut st, fx, fy)
+    assert st.screen == setui.SCREEN_OPTIONS && st.mode == setui.MODE_FULL
+    assert st.full_limit_kind == setui.LIMIT_CARDS && st.full_limit_value == 81u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let opts = ui.key("root").child("main").child("options")
+    let time_btn = opts.child("length").child("time_row").child("time_300")
+    let .Some((tx, ty)) = center_of(w, time_btn) else { assert false; return }
+    tap(mut w, mut st, tx, ty)
+    assert st.full_limit_kind == setui.LIMIT_TIME && st.full_limit_value == 300u64
+    assert st.profile_dirty
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let count_btn = opts.child("length").child("count_row").child("count_54")
+    let .Some((cx, cy)) = center_of(w, count_btn) else { assert false; return }
+    tap(mut w, mut st, cx, cy)
+    assert st.full_limit_kind == setui.LIMIT_CARDS && st.full_limit_value == 54u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let start = opts.child("start")
+    let .Some((sx, sy)) = center_of(w, start) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FULL
+    assert st.game.board.len() + st.game.deck.len() == 54u64
+    // A 54-card deck finishes naturally with END_DECK.
+    let guard: u64 = 0u64
+    while st.game.phase == setgame.Phase.Playing && guard < 30u64 {
+        guard += 1u64
+        let .Some((i, j, k)) = st.game.find_set() else { break }
+        for idx in [i, j, k] {
+            let c = ui.Cmds.new<setui.Msg>()
+            let _ = setui.on(mut st, .Pick(idx), move c)
+        }
+    }
+    assert st.game.phase == setgame.Phase.Finished
+    assert st.end_reason == setui.END_DECK
+    assert st.game.sets >= 1u64 && st.game.sets <= 18u64
+    // Timed full game ends on the next tick once the clock reaches the limit.
+    let st3 = setui.State.new(53u64)
+    st3.open_options(setui.MODE_FULL)
+    let c0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st3, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move c0)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st3, .StartMode(setui.MODE_FULL), move c1)
+    assert setui.limit_time_ns(st3) == 120_000_000_000u64
+    st3.started_ns = setui.now_ns() - 121_000_000_000u64
+    let c2 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st3, .Tick(st3.game_no), move c2)
+    assert st3.game.phase == setgame.Phase.Finished
+    assert st3.end_reason == setui.END_TIME
+    assert st3.elapsed_ns == 120_000_000_000u64
+}
+
+test "find-the-third leaderboard ranks top scores and round-trips through the profile" {
+    let lb = setui.Leaderboard {}
+    assert lb.qualifies(setui.ScoreEntry { name: "Alice", score: 5u64, misses: 1u64, time_ns: 100u64 })
+    assert !lb.qualifies(setui.ScoreEntry { name: "Zero", score: 0u64, misses: 0u64, time_ns: 1u64 })
+    for i in 0..12u64 {
+        let rank = lb.add(setui.ScoreEntry {
+            name: "P$i",
+            score: 20u64 - i,
+            misses: i % 3u64,
+            time_ns: 1000u64 + i,
+        })
+        if i < 10u64 { assert rank == i } else { assert rank == setui.LEADERBOARD_MAX }
+    }
+    assert lb.entries.len() == 10u64
+    assert lb.entries[0].name == "P0" && lb.entries[0].score == 20u64
+    assert lb.entries[9].name == "P9" && lb.entries[9].score == 11u64
+    assert !lb.qualifies(setui.ScoreEntry { name: "Low", score: 9u64, misses: 0u64, time_ns: 1u64 })
+    // Same score and misses -> faster time ranks ahead.
+    let tie_rank = lb.add(setui.ScoreEntry { name: "Tie", score: 20u64, misses: 0u64, time_ns: 500u64 })
+    assert tie_rank == 0u64
+    assert lb.entries[0].name == "Tie" && lb.entries.len() == 10u64
+    let st = setui.State.new(61u64)
+    st.leaderboard = lb.clone()
+    st.score_name = "Zoë"
+    st.full_limit_kind = setui.LIMIT_TIME
+    st.full_limit_value = setui.LIMIT_TIME_5_MIN
+    st.third_limit_kind = setui.LIMIT_CARDS
+    st.third_limit_value = setui.THIRD_PUZZLES_30
+    let json = setui.profile_json(st)
+    let back = setui.State.new(62u64)
+    setui.apply_profile(mut back, std.bytes.of_str(json))
+    assert back.leaderboard.entries.len() == 10u64
+    assert back.leaderboard.entries[0].name == "Tie"
+    assert back.score_name == "Zoë"
+    assert back.full_limit_kind == setui.LIMIT_TIME && back.full_limit_value == 300u64
+    assert back.third_limit_kind == setui.LIMIT_CARDS && back.third_limit_value == 30u64
+    assert !back.profile_dirty
+    // Unreadable or empty profiles keep the current state.
+    setui.apply_profile(mut back, std.bytes.of_str("not json"))
+    assert back.leaderboard.entries.len() == 10u64
+}
+
+test "find-the-third round limit asks for a top-10 name and saves the score" {
+    let st = setui.State.new_home(71u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let modes = ui.key("root").child("main").child("home").child("modes")
+    let .Some((tx, ty)) = center_of(w, modes.child("mode_third")) else { assert false; return }
+    tap(mut w, mut st, tx, ty)
+    assert st.screen == setui.SCREEN_OPTIONS && st.mode == setui.MODE_FIND_THIRD
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let opts = ui.key("root").child("main").child("options")
+    let count_btn = opts.child("length").child("count_row").child("count_10")
+    let .Some((cx, cy)) = center_of(w, count_btn) else { assert false; return }
+    tap(mut w, mut st, cx, cy)
+    assert st.third_limit_kind == setui.LIMIT_CARDS && st.third_limit_value == 10u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let start = opts.child("start")
+    let .Some((sx, sy)) = center_of(w, start) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FIND_THIRD
+    for k in 0..10u64 {
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+        let .Some((ox, oy)) = option_center(w, st.answer_idx) else { assert false; return }
+        tap(mut w, mut st, ox, oy)
+        if k < 9u64 {
+            assert st.game.sets == k + 1u64
+            assert st.game.phase == setgame.Phase.Playing
+            assert st.options.len() == 6u64
+        } else {
+            assert st.game.sets == 10u64
+            assert st.game.phase == setgame.Phase.Finished
+            assert st.end_reason == setui.END_PUZZLES
+        }
+    }
+    assert st.score_qualifies && !st.score_saved && st.score_rank == 0u64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    let field_id = panel.child("score_box").child("name")
+    assert center_of(w, field_id) is .Some(_)
+    w.input_with(mut st, ui.Input.Focus { id: field_id }, setui.draw, setui.on)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let typed = w.edit_field_with(mut st, field_id, ui.FieldChange {
+        operation: .Paste
+        text: "Alice"
+        selection: ui.doc.Selection { anchor: 0u64, caret: 6u64 }
+    }, setui.draw, setui.on)
+    assert typed
+    assert st.score_name == "Alice"
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let save = panel.child("score_box").child("save")
+    let .Some((svx, svy)) = center_of(w, save) else { assert false; return }
+    tap(mut w, mut st, svx, svy)
+    assert st.score_saved && st.score_rank == 0u64
+    assert st.leaderboard.entries.len() == 1u64
+    assert st.leaderboard.entries[0].name == "Alice"
+    assert st.leaderboard.entries[0].score == 10u64
+    assert st.profile_dirty
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert center_of(w, panel.child("score_box")) is .None
+    assert center_of(w, panel.child("saved_box")) is .Some(_)
+    // The leaderboard is reachable from the game-over panel and shows the new row.
+    let scores = panel.child("actions").child("scores")
+    let .Some((lx, ly)) = center_of(w, scores) else { assert false; return }
+    tap(mut w, mut st, lx, ly)
+    assert st.screen == setui.SCREEN_LEADERBOARD
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let lb_screen = ui.key("root").child("main").child("leaderboard")
+    assert center_of(w, lb_screen.child("list").child("entry_0")) is .Some(_)
+    let back = lb_screen.child("header").child("back")
+    let .Some((bx, by)) = center_of(w, back) else { assert false; return }
+    tap(mut w, mut st, bx, by)
+    assert st.screen == setui.SCREEN_HOME
+}
+
+test "time limit ends find-the-third and IME score names can be saved" {
+    let st = setui.State.new(81u64)
+    st.open_options(setui.MODE_FIND_THIRD)
+    let c0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move c0)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMode(setui.MODE_FIND_THIRD), move c1)
+    assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FIND_THIRD
+    st.game.sets = 4u64
+    st.game.mistakes = 1u64
+    st.started_ns = setui.now_ns() - 121_000_000_000u64
+    let c2 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .Tick(st.game_no), move c2)
+    assert st.game.phase == setgame.Phase.Finished
+    assert st.end_reason == setui.END_TIME
+    assert st.elapsed_ns == 120_000_000_000u64
+    assert st.score_qualifies && !st.score_saved
+    assert st.score_rank == 0u64
+    setui.set_score_name(mut st, std.bytes.of_str("Zoë"))
+    assert st.score_name == "Zoë"
+    let c3 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .SaveScore, move c3)
+    assert st.score_saved && st.profile_dirty
+    assert st.leaderboard.entries.len() == 1u64
+    assert st.leaderboard.entries[0].name == "Zoë"
+    assert st.leaderboard.entries[0].score == 4u64
+    assert st.leaderboard.entries[0].misses == 1u64
 }
