@@ -148,36 +148,64 @@ test "round length options set time or card limits before the game" {
     assert st3.elapsed_ns == 120_000_000_000u64
 }
 
-test "leaderboards are split by format and round-trip through the profile" {
+test "leaderboards rank timed formats by score and count formats by time" {
     let lb = setui.Leaderboard {}
-    let alice = setui.ScoreEntry { name: "Alice", score: 5u64, misses: 1u64, time_ns: 100u64 }
-    assert lb.qualifies(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, alice)
-    assert !lb.qualifies(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, setui.ScoreEntry { name: "Zero", score: 0u64, misses: 0u64, time_ns: 1u64 })
+    // Timed boards: higher score, then fewer misses, fewer hints, faster time.
+    let timed_zero = setui.ScoreEntry { name: "Zero", score: 0u64, misses: 0u64, hints: 0u64, time_ns: 1u64 }
+    assert !lb.qualifies(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_zero)
+    let timed_slow = setui.ScoreEntry { name: "Slow", score: 8u64, misses: 0u64, hints: 0u64, time_ns: 120_000_000_000u64 }
+    assert lb.qualifies(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_slow)
+    assert lb.add(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_slow) == 0u64
+    let timed_miss = setui.ScoreEntry { name: "FastMiss", score: 8u64, misses: 1u64, hints: 0u64, time_ns: 1u64 }
+    assert lb.add(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_miss) == 1u64
+    let timed_hints = setui.ScoreEntry { name: "Hints", score: 8u64, misses: 0u64, hints: 2u64, time_ns: 1u64 }
+    assert lb.add(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_hints) == 1u64
+    let timed_top = setui.ScoreEntry { name: "Top", score: 10u64, misses: 2u64, hints: 1u64, time_ns: 120_000_000_000u64 }
+    assert lb.add(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, timed_top) == 0u64
+    let timed_board = lb.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN)
+    assert timed_board.entries.len() == 4u64
+    assert timed_board.entries[0].name == "Top"
+    assert timed_board.entries[1].name == "Slow"
+    assert timed_board.entries[2].name == "Hints"
+    assert timed_board.entries[3].name == "FastMiss"
+
+    // Count boards: adjusted finish time first, then fewer misses, then fewer hints.
+    let zero_time = setui.ScoreEntry { name: "ZeroTime", score: 10u64, misses: 0u64, hints: 0u64, time_ns: 0u64 }
+    assert !lb.qualifies(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, zero_time)
+    let clean_slow = setui.ScoreEntry { name: "Clean", score: 10u64, misses: 0u64, hints: 0u64, time_ns: 200_000_000_000u64 }
+    let fast_miss = setui.ScoreEntry { name: "Fast", score: 10u64, misses: 1u64, hints: 0u64, time_ns: 150_000_000_000u64 }
+    assert lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, clean_slow) == 0u64
+    assert lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, fast_miss) == 0u64
+    let tie_miss = setui.ScoreEntry { name: "TieMiss", score: 10u64, misses: 0u64, hints: 0u64, time_ns: 150_000_000_000u64 }
+    assert lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, tie_miss) == 0u64
+    let tie_hints = setui.ScoreEntry { name: "TieHints", score: 10u64, misses: 1u64, hints: 1u64, time_ns: 150_000_000_000u64 }
+    assert lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, tie_hints) == 2u64
+    let board10 = lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10)
+    assert board10.entries.len() == 4u64
+    assert board10.entries[0].name == "TieMiss"
+    assert board10.entries[1].name == "Fast"
+    assert board10.entries[2].name == "TieHints"
+    assert board10.entries[3].name == "Clean"
+
+    // Another count format stays isolated and keeps only the fastest ten.
     for i in 0..12u64 {
-        let rank = lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, setui.ScoreEntry {
+        let rank = lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20, setui.ScoreEntry {
             name: "P$i",
-            score: 20u64 - i,
+            score: 20u64,
             misses: i % 3u64,
+            hints: i % 2u64,
             time_ns: 1000u64 + i,
         })
         if i < 10u64 { assert rank == i } else { assert rank == setui.LEADERBOARD_MAX }
     }
-    let board10 = lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10)
-    assert board10.entries.len() == 10u64
-    assert board10.entries[0].name == "P0" && board10.entries[0].score == 20u64
-    assert board10.entries[9].name == "P9" && board10.entries[9].score == 11u64
-    assert !lb.qualifies(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10, setui.ScoreEntry { name: "Low", score: 9u64, misses: 0u64, time_ns: 1u64 })
-    // Another format is completely independent.
-    assert lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20).entries.is_empty()
-    assert lb.rank_for(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20, alice) == 0u64
-    assert lb.qualifies(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, setui.ScoreEntry { name: "Timed", score: 5u64, misses: 0u64, time_ns: 1u64 })
-    let timed_rank = lb.add(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN, setui.ScoreEntry { name: "Timed", score: 5u64, misses: 0u64, time_ns: 120_000_000_000u64 })
-    assert timed_rank == 0u64
-    assert lb.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN).entries.len() == 1u64
-    assert lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10).entries.len() == 10u64
-    // Same score and misses -> faster time ranks ahead on the new format.
-    let tie_rank = lb.add(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20, setui.ScoreEntry { name: "Tie", score: 20u64, misses: 0u64, time_ns: 500u64 })
-    assert tie_rank == 0u64
+    let board20 = lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20)
+    assert board20.entries.len() == 10u64
+    assert board20.entries[0].name == "P0" && board20.entries[0].time_ns == 1000u64
+    assert board20.entries[9].name == "P9" && board20.entries[9].time_ns == 1009u64
+    assert lb.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_30).entries.is_empty()
+    assert lb.rank_for(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_30, clean_slow) == 0u64
+
+    // Profile round-trip keeps the new hints field and both board orderings.
     let st = setui.State.new(61u64)
     st.leaderboard = lb.clone()
     st.score_name = "Zoë"
@@ -189,23 +217,33 @@ test "leaderboards are split by format and round-trip through the profile" {
     let back = setui.State.new(62u64)
     setui.apply_profile(mut back, std.bytes.of_str(json))
     let back10 = back.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10)
-    assert back10.entries.len() == 10u64
-    assert back.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN).entries[0].name == "Timed"
-    assert back.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20).entries[0].name == "Tie"
-    assert back.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10).entries[0].score == 20u64
+    assert back10.entries.len() == 4u64
+    assert back10.entries[0].name == "TieMiss"
+    assert back10.entries[2].name == "TieHints" && back10.entries[2].hints == 1u64
+    assert back.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN).entries[0].name == "Top"
+    assert back.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN).entries[1].misses == 0u64
     assert back.score_name == "Zoë"
     assert back.full_limit_kind == setui.LIMIT_TIME && back.full_limit_value == 300u64
     assert back.third_limit_kind == setui.LIMIT_CARDS && back.third_limit_value == 30u64
     assert !back.profile_dirty
     // Unreadable profile keeps the loaded state.
     setui.apply_profile(mut back, std.bytes.of_str("not json"))
-    assert back.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10).entries.len() == 10u64
-    // Old whole-point profiles (missing score_scale = 1) are doubled to half-points.
-    let legacy = "{\"leaderboard\":{\"boards\":[{\"kind\":2,\"value\":20,\"entries\":[{\"name\":\"Old\",\"score\":7,\"misses\":0,\"time_ns\":1000}]}]},\"score_scale\":1}"
-    let migrated = setui.State.new(63u64)
-    setui.apply_profile(mut migrated, std.bytes.of_str(legacy))
-    let old_board = migrated.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20)
-    assert old_board.entries.len() == 1u64 && old_board.entries[0].score == 14u64
+    assert back.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10).entries.len() == 4u64
+
+    // Schema 1 profiles doubled whole-point timed scores and dropped old count boards.
+    let legacy1 = "{\"leaderboard\":{\"boards\":[{\"kind\":1,\"value\":120,\"entries\":[{\"name\":\"Old\",\"score\":7,\"misses\":1,\"time_ns\":120000000000}]},{\"kind\":2,\"value\":20,\"entries\":[{\"name\":\"OldPuzzles\",\"score\":20,\"misses\":0,\"time_ns\":60000000000}]}]},\"score_scale\":1}"
+    let migrated1 = setui.State.new(63u64)
+    setui.apply_profile(mut migrated1, std.bytes.of_str(legacy1))
+    let old_timed = migrated1.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN)
+    assert old_timed.entries.len() == 1u64 && old_timed.entries[0].score == 14u64
+    assert migrated1.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20).entries.is_empty()
+    // Schema 2 profiles keep half-point timed boards (and their hints) and drop old count boards.
+    let legacy2 = "{\"leaderboard\":{\"boards\":[{\"kind\":1,\"value\":120,\"entries\":[{\"name\":\"Timed\",\"score\":8,\"misses\":1,\"hints\":2,\"time_ns\":120000000000}]},{\"kind\":2,\"value\":20,\"entries\":[{\"name\":\"OldPuzzles\",\"score\":20,\"misses\":0,\"time_ns\":60000000000}]}]},\"score_scale\":2}"
+    let migrated2 = setui.State.new(64u64)
+    setui.apply_profile(mut migrated2, std.bytes.of_str(legacy2))
+    let kept_timed = migrated2.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN)
+    assert kept_timed.entries.len() == 1u64 && kept_timed.entries[0].score == 8u64 && kept_timed.entries[0].hints == 2u64
+    assert migrated2.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20).entries.is_empty()
     assert setui.score_text(3i64) == "1.5" && setui.score_text(-2i64) == "-1"
     assert setui.score_text_u(1u64) == "0.5" && setui.score_text_u(20u64) == "10"
 }
@@ -232,20 +270,23 @@ test "find-the-third round limit asks for a top-10 name and saves the score" {
     let .Some((sx, sy)) = center_of(w, start) else { assert false; return }
     tap(mut w, mut st, sx, sy)
     assert st.screen == setui.SCREEN_GAME && st.mode == setui.MODE_FIND_THIRD
+    st.started_ns = std.u64.saturating_sub(setui.now_ns(), 4_000_000_000u64)
     for k in 0..10u64 {
         let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
         let .Some((ox, oy)) = option_center(w, st.answer_idx) else { assert false; return }
         tap(mut w, mut st, ox, oy)
         if k < 9u64 {
-            assert st.game.sets == (k + 1u64) * 2u64
+            assert st.solved == k + 1u64
+            assert st.game.sets == 0u64
             assert st.game.phase == setgame.Phase.Playing
             assert st.options.len() == 6u64
         } else {
-            assert st.game.sets == 20u64
+            assert st.solved == 10u64
             assert st.game.phase == setgame.Phase.Finished
             assert st.end_reason == setui.END_PUZZLES
         }
     }
+    assert st.elapsed_ns >= 4_000_000_000u64
     assert st.score_qualifies && !st.score_saved && st.score_rank == 0u64
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let panel = ui.key("root").child("over").child("panel")
@@ -269,7 +310,9 @@ test "find-the-third round limit asks for a top-10 name and saves the score" {
     let board = st.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_10)
     assert board.entries.len() == 1u64
     assert board.entries[0].name == "Alice"
-    assert board.entries[0].score == 20u64
+    assert board.entries[0].score == 10u64
+    assert board.entries[0].time_ns == st.elapsed_ns
+    assert board.entries[0].misses == 0u64 && board.entries[0].hints == 0u64
     assert st.leaderboard.board(setui.LIMIT_TIME, setui.LIMIT_TIME_2_MIN).entries.is_empty()
     assert st.profile_dirty
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
@@ -331,6 +374,7 @@ test "time limit ends find-the-third and IME score names can be saved" {
     assert board.entries[0].name == "Zoë"
     assert board.entries[0].score == 8u64
     assert board.entries[0].misses == 1u64
+    assert board.entries[0].hints == 0u64
     assert st.leaderboard.board(setui.LIMIT_CARDS, setui.THIRD_PUZZLES_20).entries.is_empty()
 }
 
@@ -500,16 +544,17 @@ test "solo mistakes cost time in timed rounds and points otherwise" {
     assert f1.error && f1.game.mistakes == 1u64
     assert f1.penalty_kind == setui.PENALTY_TIME && f1.penalty_ns == 5_000_000_000u64
     assert f1.game.phase == setgame.Phase.Playing
-    // Count-limited Find the third: wrong answer costs one solved point.
+    // Count-limited Find the third is a time race: a wrong answer adds 5 s to the
+    // elapsed time and a miss, leaving solved progress and score untouched.
     let p = setui.State.new(124u64)
     p.start_mode(setui.MODE_FIND_THIRD, 124u64)
-    p.game.sets = 5u64
+    p.solved = 3u64
     let wrong_p = wrong_option(p)
     let p0 = ui.Cmds.new<setui.Msg>()
     let _ = setui.on(mut p, .PickOption(wrong_p), move p0)
-    assert p.game.sets == 3u64 && p.game.mistakes == 1u64
-    assert p.penalty_kind == setui.PENALTY_POINTS && p.penalty_value == 2u64
-    assert p.penalty_ns == 0u64
+    assert p.solved == 3u64 && p.game.sets == 0u64 && p.game.mistakes == 1u64
+    assert p.penalty_kind == setui.PENALTY_TIME && p.penalty_value == 5u64
+    assert p.penalty_ns == 5_000_000_000u64
     // Count-limited Full game: wrong triple costs one set.
     let q = setui.State.new(125u64)
     q.start_mode(setui.MODE_FULL, 125u64)
@@ -526,11 +571,11 @@ test "solo mistakes cost time in timed rounds and points otherwise" {
 test "penalty popup renders over the game without changing layout" {
     let st = setui.State.new(131u64)
     st.start_mode(setui.MODE_FIND_THIRD, 131u64)
-    st.game.sets = 8u64
+    st.solved = 2u64
     let wrong = wrong_option(st)
     let c = ui.Cmds.new<setui.Msg>()
     let _ = setui.on(mut st, .PickOption(wrong), move c)
-    assert st.penalty_kind == setui.PENALTY_POINTS
+    assert st.penalty_kind == setui.PENALTY_TIME && st.penalty_value == 5u64
     let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
@@ -593,27 +638,30 @@ test "hints devalue the next find and cost time only in solo timed rounds" {
     assert tf.penalty_ns == 3_000_000_000u64
     let left = setui.clock_display_secs(tf, setui.now_ns())
     assert left >= 116u64 && left <= 117u64
-    // Count-based Find the third: clean 1.0, one hint 0.5, two hints 0; solved advances.
+    // Count-limited Find the third is a time race: a wrong answer adds 5 s and a miss,
+    // each hint adds 3 s, and solved advances without a point tally.
     let p = setui.State.new(143u64)
     p.start_mode(setui.MODE_FIND_THIRD, 143u64)
+    p.started_ns = std.u64.saturating_sub(setui.now_ns(), 2_000_000_000u64)
     let p0 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut p, .PickOption(p.answer_idx), move p0)
-    assert p.game.sets == 2u64 && p.solved == 1u64 && p.last_award == setui.SCORE_CLEAN
+    let _ = setui.on(mut p, .PickOption(wrong_option(p)), move p0)
+    assert p.game.mistakes == 1u64 && p.solved == 0u64 && p.game.sets == 0u64
+    assert p.penalty_kind == setui.PENALTY_TIME && p.penalty_value == 5u64
+    assert p.penalty_ns == 5_000_000_000u64
     let p1 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut p, .Hint, move p1)
-    assert setui.eliminated_count(p) == 1u64 && p.penalty_ns == 0u64
+    let _ = setui.on(mut p, .ClearError(p.error_no), move p1)
     let p2 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut p, .PickOption(p.answer_idx), move p2)
-    assert p.game.sets == 3u64 && p.solved == 2u64 && p.last_award == setui.SCORE_ONE_HINT
+    let _ = setui.on(mut p, .Hint, move p2)
+    assert p.game.hints == 1u64 && setui.eliminated_count(p) == 1u64
+    assert p.penalty_kind == setui.PENALTY_TIME && p.penalty_value == 3u64
+    assert p.penalty_ns == 8_000_000_000u64
     let p3 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut p, .Hint, move p3)
+    let _ = setui.on(mut p, .PickOption(p.answer_idx), move p3)
+    assert p.solved == 1u64 && p.game.sets == 0u64 && p.last_award == setui.SCORE_CLEAN
+    assert setui.status_text(p) == "Correct! Next pair"
     let p4 = ui.Cmds.new<setui.Msg>()
     let _ = setui.on(mut p, .Hint, move p4)
-    assert setui.eliminated_count(p) == 2u64
-    let p5 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut p, .PickOption(p.answer_idx), move p5)
-    assert p.game.sets == 3u64 && p.solved == 3u64 && p.last_award == setui.SCORE_MANY_HINTS
-    assert setui.status_text(p) == "Correct (hinted): no point"
+    assert p.game.hints == 2u64 && p.penalty_ns == 11_000_000_000u64
     // Timed solo Find the third hint costs 3 s and the next answer is devalued.
     let tt = setui.State.new(144u64)
     tt.open_options(setui.MODE_FIND_THIRD)
@@ -694,16 +742,58 @@ test "hints at the final stage refresh for free and half-point mistakes show the
     let _ = setui.on(mut st, .Hint, move h4)
     assert st.hint_stage == 3u64 && st.game.hints == 3u64
     assert st.penalty_ns == 9_000_000_000u64
-    // A mistake with only 0.5 point on the board loses 0.5 and reports half a point.
+    // A count-limited Full game mistake with only 0.5 point on the board loses 0.5.
     let hp = setui.State.new(172u64)
-    hp.start_mode(setui.MODE_FIND_THIRD, 172u64)
+    hp.start_mode(setui.MODE_FULL, 172u64)
     hp.game.sets = 1u64
-    let w0 = ui.Cmds.new<setui.Msg>()
-    let _ = setui.on(mut hp, .PickOption(wrong_option(hp)), move w0)
+    let (hx, hy, hz) = first_wrong_triple(hp)
+    for idx in [hx, hy, hz] {
+        let w0 = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut hp, .Pick(idx), move w0)
+    }
     assert hp.game.sets == 0u64
     assert hp.penalty_kind == setui.PENALTY_POINTS && hp.penalty_value == 1u64
     assert setui.score_text_u(hp.penalty_value) == "0.5"
     assert setui.points_text(2i64) == "1 pt" && setui.points_text(1i64) == "0.5 pts"
+}
+
+test "count find-the-third races record adjusted time and rank by it" {
+    // One-puzzle race with a 2 s head start, one wrong answer (+5 s) and one hint (+3 s).
+    let st = setui.State.new(191u64)
+    st.third_limit_kind = setui.LIMIT_CARDS
+    st.third_limit_value = 1u64
+    st.start_mode(setui.MODE_FIND_THIRD, 191u64)
+    st.started_ns = std.u64.saturating_sub(setui.now_ns(), 2_000_000_000u64)
+    let c0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .PickOption(wrong_option(st)), move c0)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .ClearError(st.error_no), move c1)
+    let c2 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .Hint, move c2)
+    let c3 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .PickOption(st.answer_idx), move c3)
+    assert st.game.phase == setgame.Phase.Finished && st.end_reason == setui.END_PUZZLES
+    assert st.solved == 1u64 && st.game.mistakes == 1u64 && st.game.hints == 1u64
+    assert st.elapsed_ns >= 10_000_000_000u64 && st.elapsed_ns < 12_500_000_000u64
+    assert st.score_qualifies && st.score_rank == 0u64
+    setui.set_score_name(mut st, std.bytes.of_str("Ada"))
+    let c4 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .SaveScore, move c4)
+    assert st.score_saved
+    let board = st.leaderboard.board(setui.LIMIT_CARDS, 1u64)
+    assert board.entries.len() == 1u64
+    assert board.entries[0].name == "Ada"
+    assert board.entries[0].score == 1u64
+    assert board.entries[0].time_ns == st.elapsed_ns
+    assert board.entries[0].misses == 1u64 && board.entries[0].hints == 1u64
+    let slow = setui.ScoreEntry {
+        name: "Slow"
+        score: 1u64
+        misses: 0u64
+        hints: 0u64
+        time_ns: std.u64.saturating_add(st.elapsed_ns, 1_000_000_000u64)
+    }
+    assert st.leaderboard.add(setui.LIMIT_CARDS, 1u64, slow) == 1u64
 }
 
 test "page transitions slide with direction and never overlap the previous screen" {

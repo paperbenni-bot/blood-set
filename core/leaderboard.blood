@@ -1,5 +1,7 @@
-/// Local Find-the-third leaderboards, one top 10 per round-length format:
-/// scores (half-points) rank descending, then fewer misses, then faster time.
+/// Local Find-the-third leaderboards, one top 10 per round-length format.
+/// Timed boards rank by score (half-points) descending, then fewer misses, fewer hints
+/// and faster time. Count boards are time races: adjusted finish time ascending, then
+/// fewer misses, then fewer hints.
 namespace setui
 
 pub const LEADERBOARD_MAX: u64 = 10u64
@@ -7,16 +9,27 @@ pub const LEADERBOARD_MAX: u64 = 10u64
 @derive(Eq, std.Json)
 pub struct ScoreEntry {
     pub name: str = ""
-    /// Score in half-points (1.0 point = 2).
+    /// Timed boards: score in half-points (1.0 point = 2). Count boards: puzzles solved.
     pub score: u64 = 0u64
     pub misses: u64 = 0u64
+    /// Hints used during the round; breaks ties after misses.
+    pub hints: u64 = 0u64
+    /// Timed boards: elapsed round time (normally the time limit). Count boards: finish
+    /// time including mistake and hint time penalties.
     pub time_ns: u64 = 0u64
 }
 
-/// True when `a` ranks ahead of `b` on a leaderboard.
-pub fn ScoreEntry.ahead_of(a: ScoreEntry, b: ScoreEntry) -> bool {
+/// True when `a` ranks ahead of `b` on a `kind` leaderboard.
+pub fn ScoreEntry.ahead_of(a: ScoreEntry, b: ScoreEntry, kind: u64) -> bool {
+    if kind == LIMIT_CARDS {
+        if a.time_ns != b.time_ns { return a.time_ns < b.time_ns }
+        if a.misses != b.misses { return a.misses < b.misses }
+        if a.hints != b.hints { return a.hints < b.hints }
+        return a.score > b.score
+    }
     if a.score != b.score { return a.score > b.score }
     if a.misses != b.misses { return a.misses < b.misses }
+    if a.hints != b.hints { return a.hints < b.hints }
     a.time_ns < b.time_ns
 }
 
@@ -38,14 +51,18 @@ pub struct Leaderboard {
 fn ScoreBoard.rank_entry(b: ScoreBoard, entry: ScoreEntry) -> u64 {
     let i: u64 = 0u64
     while i < b.entries.len() {
-        if !b.entries[i].ahead_of(entry) { break }
+        if !b.entries[i].ahead_of(entry, b.kind) { break }
         i += 1u64
     }
     i
 }
 
 fn ScoreBoard.qualifies_entry(b: ScoreBoard, entry: ScoreEntry) -> bool {
-    if entry.score == 0u64 { return false }
+    if b.kind == LIMIT_CARDS {
+        if entry.time_ns == 0u64 { return false }
+    } else if entry.score == 0u64 {
+        return false
+    }
     b.rank_entry(entry) < LEADERBOARD_MAX
 }
 
@@ -81,7 +98,8 @@ pub fn Leaderboard.rank_for(lb: Leaderboard, kind: u64, value: u64, entry: Score
     lb.board(kind, value).rank_entry(entry)
 }
 
-/// A score qualifies for `(kind, value)` when it is positive and ranks in that board's top 10.
+/// A timed entry qualifies with a positive score; a count entry needs a positive finish
+/// time. Either must rank in that board's top 10.
 pub fn Leaderboard.qualifies(lb: Leaderboard, kind: u64, value: u64, entry: ScoreEntry) -> bool {
     lb.board(kind, value).qualifies_entry(entry)
 }

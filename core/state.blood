@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.12.1"
+pub const APP_VERSION: str = "0.13.0"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -65,7 +65,8 @@ const MISTAKE_ANIM_MS: i64 = 900
 const CLOCK_FRAME_MS: i64 = 16
 pub const CLOCK_ANIM_NS: u64 = 320_000_000u64
 
-/// Solo mistake penalties: timed rounds lose time; count-limited rounds lose a point.
+/// Solo mistake penalties: timed rounds and count-limited Find the third lose time;
+/// count-limited Full game loses a point.
 pub const PENALTY_NONE: u64 = 0u64
 pub const PENALTY_TIME: u64 = 1u64
 pub const PENALTY_POINTS: u64 = 2u64
@@ -73,7 +74,8 @@ pub const PENALTY_MISS: u64 = 3u64
 pub const TIME_PENALTY_SECS: u64 = 5u64
 pub const HINT_TIME_PENALTY_SECS: u64 = 3u64
 pub const PENALTY_ANIM_NS: u64 = 900_000_000u64
-/// Score is kept in half-points: clean find 1.0, one hint 0.5, two or more hints 0.
+/// Point-scored modes keep score in half-points: clean find 1.0, one hint 0.5, two or
+/// more hints 0. Used by Full game, Multiplayer and timed Find the third.
 pub const SCORE_CLEAN: u64 = 2u64
 pub const SCORE_ONE_HINT: u64 = 1u64
 pub const SCORE_MANY_HINTS: u64 = 0u64

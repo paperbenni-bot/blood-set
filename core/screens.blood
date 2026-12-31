@@ -56,7 +56,8 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
     let empty_detail = v.style(text_style(font_center(12.5, ui.FACE_MEDIUM), quiet))
     let board = s.leaderboard.board(s.leaderboard_kind, s.leaderboard_value)
     let entries = board.entries
-    let timed_board = s.leaderboard_kind == LIMIT_TIME
+    let count_board = s.leaderboard_kind == LIMIT_CARDS
+    let empty_desc = if count_board { "Finish a round with this format to set a time." } else { "Finish a round with this format to set a score." }
     let screen_st = screen_in_style(mut v, s)
     v.col("leaderboard", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Start, style: screen_st }) { mut v =>
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
@@ -71,19 +72,20 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
                 }) { mut v =>
                     v.image("icon", ui.Size { w: 28.0, h: 28.0 }, s.icon_image(ICON_TROPHY))
                     v.text("t", "No scores yet", empty_title)
-                    v.text_box("d", "Finish a round with this format to set a score.", .Fill, .Hug, empty_detail)
+                    v.text_box("d", empty_desc, .Fill, .Hug, empty_detail)
                 }
             } else {
                 for i in 0..entries.len() {
                     let e = entries[i]
                     let rank_color = if i == 0u64 { col_gold() } else { ink }
                     let rank_st = v.style(text_style(font_center(15.0, ui.FACE_BOLD), rank_color))
-                    let points = points_text_u(e.score)
-                    let meta_text = if timed_board {
-                        "$points · ${misses_text(e.misses)}"
+                    let meta_text = if count_board {
+                        "${misses_text(e.misses)} · ${hints_text(e.hints)}"
                     } else {
-                        "$points · ${misses_text(e.misses)} · ${time_text(e.time_ns)}"
+                        "${points_text_u(e.score)} · ${misses_text(e.misses)} · ${hints_text(e.hints)}"
                     }
+                    let right_value = if count_board { time_text(e.time_ns) } else { score_text_u(e.score) }
+                    let right_label = if count_board { "TIME" } else { "SCORE" }
                     v.row("entry_$i", ui.Box {
                         w: .Fill, h: .Fixed(54.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(2.0, 0.0)
                     }) { mut v =>
@@ -99,8 +101,8 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
                             v.text("meta", meta_text, meta_st)
                         }
                         v.col("score", ui.Box { w: .Hug, h: .Fill, align: .End, justify: .Center }) { mut v =>
-                            v.text("v", score_text_u(e.score), score_st)
-                            v.text("l", "SCORE", small_label)
+                            v.text("v", right_value, score_st)
+                            v.text("l", right_label, small_label)
                         }
                     }
                     if i + 1u64 < entries.len() { hdivider(mut v, "sep_$i") }

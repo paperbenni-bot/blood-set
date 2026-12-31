@@ -76,8 +76,9 @@ pub fn finish_find_third(mut s: State, reason: u64) {
     s.score_value = limit_value(s)
     let entry = ScoreEntry {
         name: "${s.score_name}",
-        score: s.game.sets,
+        score: if s.score_kind == LIMIT_CARDS { s.solved } else { s.game.sets },
         misses: s.game.mistakes,
+        hints: s.game.hints,
         time_ns: s.elapsed_ns,
     }
     s.score_rank = s.leaderboard.rank_for(s.score_kind, s.score_value, entry)
@@ -106,18 +107,28 @@ pub fn check_time_limit(mut s: State, now: u64) -> bool {
     true
 }
 
-/// Apply the solo-mode mistake penalty: timed rounds lose 5 seconds, count-limited rounds
-/// lose one point (or show MISS when the score is already zero). The caller only invokes
-/// this for non-multiplayer modes.
+/// Apply the solo-mode mistake penalty.
+/// - Timed rounds lose 5 seconds from the countdown.
+/// - Count-limited Find the third is a time race: 5 seconds are added to the elapsed
+///   time (the mistake is also counted in MISSES), and no score is reduced.
+/// - Count-limited Full game loses one point (or shows MISS when the score is zero).
+/// The caller only invokes this for non-multiplayer modes.
 fn apply_solo_penalty(mut s: State, now: u64) {
     s.penalty_start_ns = now
     s.penalty_no += 1u64
-    if limit_kind(s) == LIMIT_TIME {
-        let limit = limit_time_ns(s)
-        let elapsed = live_elapsed_ns(s, now)
-        let left = if limit > elapsed { limit - elapsed } else { 0u64 }
-        let cut = std.num.min<u64>(TIME_PENALTY_SECS * 1_000_000_000u64, left)
-        s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+    let kind = limit_kind(s)
+    let time_race = kind == LIMIT_TIME || (kind == LIMIT_CARDS && s.mode == MODE_FIND_THIRD)
+    if time_race {
+        if kind == LIMIT_TIME {
+            let limit = limit_time_ns(s)
+            let elapsed = live_elapsed_ns(s, now)
+            let left = if limit > elapsed { limit - elapsed } else { 0u64 }
+            let cut = std.num.min<u64>(TIME_PENALTY_SECS * 1_000_000_000u64, left)
+            s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+        } else {
+            s.penalty_ns = std.u64.saturating_add(
+                s.penalty_ns, TIME_PENALTY_SECS * 1_000_000_000u64)
+        }
         s.penalty_kind = PENALTY_TIME
         s.penalty_value = TIME_PENALTY_SECS
         let _ = check_time_limit(mut s, now)
@@ -133,20 +144,30 @@ fn apply_solo_penalty(mut s: State, now: u64) {
     }
 }
 
-/// In solo timed rounds each hint press costs 3 seconds. Multiplayer and count-limited
-/// rounds have no hint time cost (their hint cost is the devalued next find).
+/// In solo timed rounds each advancing hint removes 3 seconds from the countdown; in
+/// count-limited Find the third it adds 3 seconds to the elapsed time race. Other solo
+/// count modes only devalue the next find, and multiplayer hints never take time.
 fn apply_hint_time_penalty(mut s: State, now: u64) -> bool {
-    if s.mode == MODE_MULTI || limit_kind(s) != LIMIT_TIME { return false }
-    let limit = limit_time_ns(s)
-    let elapsed = live_elapsed_ns(s, now)
-    let left = if limit > elapsed { limit - elapsed } else { 0u64 }
-    let cut = std.num.min<u64>(HINT_TIME_PENALTY_SECS * 1_000_000_000u64, left)
-    s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+    if s.mode == MODE_MULTI { return false }
+    let kind = limit_kind(s)
+    let timed = kind == LIMIT_TIME
+    let count_race = kind == LIMIT_CARDS && s.mode == MODE_FIND_THIRD
+    if !timed && !count_race { return false }
+    if timed {
+        let limit = limit_time_ns(s)
+        let elapsed = live_elapsed_ns(s, now)
+        let left = if limit > elapsed { limit - elapsed } else { 0u64 }
+        let cut = std.num.min<u64>(HINT_TIME_PENALTY_SECS * 1_000_000_000u64, left)
+        s.penalty_ns = std.u64.saturating_add(s.penalty_ns, cut)
+        let _ = check_time_limit(mut s, now)
+    } else {
+        s.penalty_ns = std.u64.saturating_add(
+            s.penalty_ns, HINT_TIME_PENALTY_SECS * 1_000_000_000u64)
+    }
     s.penalty_kind = PENALTY_TIME
     s.penalty_value = HINT_TIME_PENALTY_SECS
     s.penalty_start_ns = now
     s.penalty_no += 1u64
-    let _ = check_time_limit(mut s, now)
     true
 }
 
@@ -265,17 +286,24 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
             if idx >= s.options.len() || option_eliminated(s, idx) { return move cmds }
             if idx == s.answer_idx {
-                let hints_used = eliminated_count(s)
-                let award = if hints_used == 0u64 {
-                    SCORE_CLEAN
-                } else if hints_used == 1u64 {
-                    SCORE_ONE_HINT
+                // Timed Find the third is point-scored (hinted finds are devalued); the
+                // count-limited race is ranked by time, where hints and misses cost time.
+                if limit_kind(s) == LIMIT_TIME {
+                    let hints_used = eliminated_count(s)
+                    let award = if hints_used == 0u64 {
+                        SCORE_CLEAN
+                    } else if hints_used == 1u64 {
+                        SCORE_ONE_HINT
+                    } else {
+                        SCORE_MANY_HINTS
+                    }
+                    s.game.sets += award
+                    s.pending_award = award
+                    s.last_award = award
                 } else {
-                    SCORE_MANY_HINTS
+                    s.pending_award = SCORE_CLEAN
+                    s.last_award = SCORE_CLEAN
                 }
-                s.game.sets += award
-                s.pending_award = award
-                s.last_award = award
                 s.solved += 1u64
                 s.error = false
                 s.chosen_wrong = -1
@@ -408,8 +436,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 let name = if trimmed.len() == 0u64 { "Player" } else { trimmed }
                 let entry = ScoreEntry {
                     name: "${name}",
-                    score: s.game.sets,
+                    score: if s.score_kind == LIMIT_CARDS { s.solved } else { s.game.sets },
                     misses: s.game.mistakes,
+                    hints: s.game.hints,
                     time_ns: s.elapsed_ns,
                 }
                 if s.leaderboard.qualifies(s.score_kind, s.score_value, entry) {

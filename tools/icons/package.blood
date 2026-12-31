@@ -3,7 +3,7 @@
 /// consistent vector icons without a runtime SVG dependency.
 Package {
     name: "gen_icons"
-    version: "0.12.1"
+    version: "0.13.0"
     entry: "gen_icons.main"
     caps: [.Fs, .Stdio]
     deps: [

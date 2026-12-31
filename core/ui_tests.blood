@@ -374,12 +374,14 @@ test "find-the-third counts mistakes, hints and correct completions" {
     tap(mut w, mut st, wx, wy)
     assert st.error && st.chosen_wrong == wrong.to_i64()
     assert st.game.mistakes == 1u64
-    assert st.game.sets == 0u64
+    assert st.penalty_kind == setui.PENALTY_TIME && st.penalty_value == 5u64
+    assert st.penalty_ns == 5_000_000_000u64
+    assert st.game.sets == 0u64 && st.solved == 0u64
     // Input is blocked while the mistake is shown.
     let correct = st.answer_idx
     let .Some((cx, cy)) = option_center(w, correct) else { assert false; return }
     tap(mut w, mut st, cx, cy)
-    assert st.game.sets == 0u64
+    assert st.game.sets == 0u64 && st.solved == 0u64
     w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
     assert !st.error && st.chosen_wrong == -1
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
@@ -390,6 +392,8 @@ test "find-the-third counts mistakes, hints and correct completions" {
     tap(mut w, mut st, hx, hy)
     assert st.game.hints == 1u64
     assert setui.eliminated_count(st) == 1u64
+    assert st.penalty_kind == setui.PENALTY_TIME && st.penalty_value == 3u64
+    assert st.penalty_ns == 8_000_000_000u64
     let ruled = -1i64
     for i in 0..st.options.len() {
         if setui.option_eliminated(st, i) { ruled = i.to_i64() }
@@ -404,11 +408,12 @@ test "find-the-third counts mistakes, hints and correct completions" {
     let old_b = st.pair_b
     let .Some((okx, oky)) = option_center(w, st.answer_idx) else { assert false; return }
     tap(mut w, mut st, okx, oky)
-    assert st.game.sets == 1u64
+    assert st.game.sets == 0u64
     assert st.solved == 1u64
     assert st.flash == setui.FLASH_SET
-    assert setui.status_text(st) == "Correct (hinted): 0.5 point"
+    assert setui.status_text(st) == "Correct! Next pair"
     assert setui.eliminated_count(st) == 0u64
+    assert st.penalty_ns == 8_000_000_000u64
     assert st.options.len() == 6u64
     assert st.third == setgame.completion_card(st.pair_a, st.pair_b)
     assert setgame.forms_set(st.pair_a, st.pair_b, st.third)

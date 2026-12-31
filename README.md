@@ -13,7 +13,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.12.1. The game rules and UI are covered by 56 host tests (`blood test`), CI
+> Status: v0.13.0. The game rules and UI are covered by 57 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the static website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -81,8 +81,9 @@ layout and drawing code that ships in the Android APK. The states are produced b
 - **Home menu and modes.** The app opens on a home menu with three modes:
   **Full game** (the shared Set table below), **Find the third** (two cards of a set are
   given; pick the one completing card from six options, correct answers advance to a
-  fresh pair, wrong picks count a miss and clear, and the round ends at the chosen puzzle
-  or time limit) and **Multiplayer** (local shared-table play, below). The home menu also
+  fresh pair, wrong picks add a miss and 5 seconds to the countdown or time race, and the
+  round ends at the chosen puzzle or time limit) and **Multiplayer** (local shared-table
+  play, below). The home menu also
   links to the saved **Leaderboard** and the manual update check, and shows the installed
   **Version** at the bottom so a missing update is obvious. Tapping the version opens the
   app website (`https://paperbenni-bot.github.io/blood-set/`) in the system browser. The
@@ -92,15 +93,19 @@ layout and drawing code that ships in the Android APK. The states are produced b
   and holding a row fades it slightly instead of drawing an outline.
 - **Per-format Find-the-third top 10 leaderboards.** Each round-length format (2, 5 or
   10 minutes; 10, 20 or 30 puzzles) has its own independent top 10, so timed and
-  puzzle-count scores are never compared. Scores are points stored in half-point units: a
-  clean find is 1 point, a find after one hint is 0.5, and a find after two or more hints
-  is 0. Fewer misses and then a faster time break ties, and saved whole-point leaderboards
-  from older versions are migrated automatically when loaded. When a finished round
-  would enter its format's top 10 (and the score is above zero) the game-over panel asks
-  for a name, prefilled with the last name you used and editable in the normal text
-  field, then saves it with
-  **Save**. The leaderboard screen has format chips and is reachable from home, the
-  Find-the-third options screen and the game-over panel; it opens on the round's format.
+  puzzle-count results are never compared. Timed formats rank by score in half-points (a
+  clean find is 1 point, one hint 0.5, two or more hints 0) descending, then fewer
+  misses, fewer hints and a faster time. Puzzle-count formats are time races: every
+  finisher solves all puzzles, wrong answers add 5 seconds to the adjusted finish time
+  and a miss, each hint adds 3 seconds, and boards rank by adjusted finish time
+  ascending, then fewer misses, then fewer hints. A finished round enters its format's
+  top 10 when a timed score is above zero or a count round has a positive finish time;
+  the game-over panel then asks for a name, prefilled with the last name you used and
+  editable in the normal text field, then saves it with **Save**. Saved whole-point timed
+  boards from older versions are doubled to half-points on load, while old puzzle-count
+  boards are cleared because their times did not include these penalties. The leaderboard
+  screen has format chips and is reachable from home, the Find-the-third options screen
+  and the game-over panel; it opens on the round's format.
   Leaderboards, last score name and round-length preferences are persisted locally: on
   Android through the C host in the app's private internal storage (`profile.json`, no
   extra Java), on Linux in `$XDG_CACHE_HOME/set-practice/profile.json` (usually
@@ -148,7 +153,8 @@ layout and drawing code that ships in the Android APK. The states are produced b
   slim row has the menu button and four stats separated by thin dividers instead of
   individual chips/cards, with a thin full-width progress bar directly below it (timed
   rounds fill it with time used; card/puzzle rounds fill it with cards or puzzles
-  completed).
+  completed). Fixed-count Find the third shows `SOLVED` as its first stat; point-scored
+  modes show `SCORE`.
 - **Rolling clock.** The time stat is a fixed-width `MM:SS` display whose changed digits
   roll vertically on a clipped wheel (old digit slides up and out, new digit slides up
   from below with a soft edge fade) and settles with an ease-out curve; reduced-motion
@@ -158,16 +164,20 @@ layout and drawing code that ships in the Android APK. The states are produced b
   a wrong answer is no longer only a miss:
   - **Timed rounds lose 5 seconds** from the countdown (rounded clock digits, progress
     bar and `LEFT` clock color react; the penalty can end the round if under 5 s remained).
-  - **Count-limited rounds lose 1 point** from the score (or show `MISS` when it is already
-    zero; with only 0.5 point on the board the badge shows `−0.5`), and tick the misses
-    counter as before.
+  - **Fixed-count Find the third adds 5 seconds** to the elapsed `TIME` race (rolling clock
+    and penalty badge react), ticks the misses counter, and leaves solved progress
+    untouched; the same puzzle stays until answered correctly. There is no score to bump
+    down.
+  - **Count-limited Full game loses 1 point** from the score (or shows `MISS` when it is
+    already zero; with only 0.5 point on the board the badge shows `−0.5`), and ticks the
+    misses counter as before.
   - A dark red badge pops in near the top with a spring overshoot (`motion.POP`), floats
     up slightly and fades out over 0.9 s while the affected stat turns salmon. It is an
     overlay in the root stack, so cards and buttons do not move at all. Multiplayer keeps
     its existing `-1` attribution flow.
-- **In-game feedback.** Score, misses, hints used and elapsed time; a wrong triple turns
-  red and clears after 800 ms; a found set flashes a banner (and tells you when three
-  extra cards were dealt).
+- **In-game feedback.** Score or solved count, misses, hints used and elapsed/remaining
+  time; a wrong triple turns red and clears after 800 ms; a found set flashes a banner
+  (and tells you when three extra cards were dealt).
 - **Higher-contrast, cleaner Android-style UI.** Secondary text is brighter, icons use
   brighter tints (including a gold Lucide trophy for leaderboards), and full-screen
   overlays (game over, confirmations, attribution zones) sit on darker backdrops so the
@@ -192,10 +202,12 @@ layout and drawing code that ships in the Android APK. The states are produced b
   set — the hint level stays with that board until a set is found, and repeating the full
   hint refreshes the highlight for free. In **Find the third** a hint rules out one wrong
   option at a time (faded card with an ×; tapping it does nothing), leaving the player to
-  finish the deduction. A hinted find is devalued everywhere: 0.5 point after one hint,
-  no point after two or more. In solo timed rounds each advancing hint also removes 3
-  seconds from the countdown with the penalty popup; multiplayer timed rounds never take
-  time for hints, they only devalue the next set found.
+  finish the deduction. In point-scored modes (Full game, Multiplayer and timed Find the
+  third) a hinted find is devalued: 0.5 point after one hint, no point after two or more.
+  In solo timed rounds each advancing hint also removes 3 seconds from the countdown with
+  the penalty popup; in fixed-count Find the third each hint adds 3 seconds to the
+  elapsed race time instead (and no score is tracked). Multiplayer hints never take time,
+  and count-limited Full game hints only devalue the next set.
 - **New Game asks first.** The New Game button opens a confirmation panel ("Start a new
   game?" with Cancel / New Game) so an accidental tap does not wipe the round; Play Again on
   the game-over panel still starts immediately.
@@ -277,10 +289,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.12.1",
-  "versionCode": 16,
-  "tag": "v0.12.1",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.12.1",
+  "version": "0.13.0",
+  "versionCode": 17,
+  "tag": "v0.13.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.13.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -321,7 +333,7 @@ core/                    set_core — pure Blood, no FFI, host-testable
   icon_masks.blood       generated by tools/icons: 14 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
   ui_tests.blood         22 core gameplay/rendering/clock/updater UI tests
-  mode_tests.blood       13 home/options/leaderboard/navigation/penalty/hint/transition tests
+  mode_tests.blood       14 home/options/leaderboard/navigation/penalty/hint/transition tests
   multiplayer_tests.blood 5 local multiplayer tests
   ui_test_support.blood  shared scene/tap/wrong-triple helpers for the UI test files
   updater_tests.blood    3 updater/version tests
@@ -457,7 +469,7 @@ WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (56 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (57 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
@@ -475,7 +487,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.12.1`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.13.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -511,7 +523,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 56 tests, all on the host, no Android tools or GPU needed
+blood test     # 57 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -527,12 +539,13 @@ game-over panel, checks the grid fit and safe-area padding, checks the generated
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
 progressive-hint/correct flow, the round-length option screens and card/time limits, the
-Find-the-third top-10 prompt and saved score, per-format leaderboard isolation and
-profile round-trip and score-scale migration, countdown clock and progress helpers, home
-version link and bottom-anchored menu, the navigation stack back paths and directional
-slide/no-overlap transition, solo time/point penalties and penalty overlay, the full-game
-1→2→3 card hint stages, hint devaluation/time costs in every mode, the New Game and Leave
-confirmation cancel/confirm paths (including Escape/Back), the multiplayer setup
+Find-the-third top-10 prompt and saved time/score, per-format leaderboard isolation,
+score-first timed vs time-first count ordering and schema migration (old count boards
+cleared), countdown clock and progress helpers, home version link and bottom-anchored
+menu, the navigation stack back paths and directional slide/no-overlap transition, solo
+time/point penalties and penalty overlay, fixed-count Find-the-third time-race penalties
+and adjusted-time ranking, the full-game 1→2→3 card hint stages, hint devaluation/time
+costs in every mode, the New Game and Leave confirmation cancel/confirm paths (including Escape/Back), the multiplayer setup
 (add/remove/edit player fields, start), who-found/wrong-triple attribution (full-screen
 zone grid, corner taps, the mistake animation delay before zones open, six-player setup
 layout, negative scores, hint devaluation in attribution, a full game to the end with

@@ -164,11 +164,12 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     } else {
         "All sets found!"
     }
+    let count_third = is_third && limit_kind(s) == LIMIT_CARDS
     let detail_text = if is_third {
         if s.score_qualifies && s.score_saved {
             "Saved as ${s.score_name} at #${s.score_rank + 1u64}."
         } else if s.score_qualifies {
-            "Top 10 score. Enter a name to save it."
+            if count_third { "Top 10 time. Enter a name to save it." } else { "Top 10 score. Enter a name to save it." }
         } else {
             "Not in the top 10 for ${format_label(MODE_FIND_THIRD, s.score_kind, s.score_value)}."
         }
@@ -203,7 +204,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
             v.row("stats", ui.Box {
                 w: .Fill, h: .Fixed(54.0), gap: 0.0, align: .Center, justify: .SpaceBetween
             }) { mut v =>
-                over_stat(mut v, "sets", score_text_u(s.game.sets), "SCORE", ink, quiet)
+                over_stat(mut v, "sets", if count_third { "${s.solved}" } else { score_text_u(s.game.sets) }, if count_third { "SOLVED" } else { "SCORE" }, ink, quiet)
                 divider(mut v, "osep1")
                 over_stat(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
                 divider(mut v, "osep2")

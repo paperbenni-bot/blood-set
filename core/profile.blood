@@ -12,7 +12,8 @@ pub struct Profile {
     pub third_limit_value: u64 = THIRD_PUZZLES_20
     pub multi_limit_kind: u64 = LIMIT_CARDS
     pub multi_limit_value: u64 = FULL_CARDS_81
-    /// 1 = old whole-point leaderboards, 2 = current half-point scores (default 1 migrates).
+    /// 1 = old whole-point timed scores; 2 = half-point timed scores with score-first
+    /// count boards; 3 = half-point timed scores with count boards ranked by adjusted time.
     pub score_scale: u64 = 1u64
 }
 
@@ -27,7 +28,7 @@ pub fn profile_json(s: State) -> str {
         third_limit_value: s.third_limit_value
         multi_limit_kind: s.multi_limit_kind
         multi_limit_value: s.multi_limit_value
-        score_scale: 2u64
+        score_scale: 3u64
     }
     std.json.encode(p)
 }
@@ -42,16 +43,23 @@ pub fn apply_profile(mut s: State, bytes: [u8]) {
     let text = std.text.from_utf8_slice(bytes) ?? ""
     if text.len() == 0u64 { return }
     let p: Profile = std.json.decode<Profile>(text) ?? return
-    let boards = p.leaderboard
-    for i in 0..boards.boards.len() {
-        boards.boards[i].entries.truncate(LEADERBOARD_MAX)
-        if p.score_scale < 2u64 {
-            for j in 0..boards.boards[i].entries.len() {
-                boards.boards[i].entries[j].score = std.u64.saturating_mul(boards.boards[i].entries[j].score, 2u64)
+    // Count boards from before schema 3 ranked by score and stored raw finish times without
+    // mistake/hint penalties, so they are not comparable with the time-race boards; drop them.
+    let kept = Leaderboard {}
+    let drop_count = p.score_scale < 3u64
+    for i in 0..p.leaderboard.boards.len() {
+        let board = p.leaderboard.boards[i].clone()
+        if !(drop_count && board.kind == LIMIT_CARDS) {
+            if p.score_scale < 2u64 {
+                for j in 0..board.entries.len() {
+                    board.entries[j].score = std.u64.saturating_mul(board.entries[j].score, 2u64)
+                }
             }
+            board.entries.truncate(LEADERBOARD_MAX)
+            kept.boards.push(board)
         }
     }
-    s.leaderboard = boards
+    s.leaderboard = kept
     if p.score_name.len() > 0u64 && p.score_name.len() <= 64u64 {
         s.score_name = "${p.score_name}"
     }

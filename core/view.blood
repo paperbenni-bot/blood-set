@@ -167,8 +167,11 @@ fn top_bar(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color, quiet: ui.Col
             v.on_click(Msg.AskLeaveGame)
             v.image("icon", ui.Size { w: 18.0, h: 18.0 }, s.icon_image(ICON_CHEVRON_LEFT))
         }
+        let count_third = s.mode == MODE_FIND_THIRD && limit_kind(s) == LIMIT_CARDS
+        let first_value = if count_third { "${s.solved}" } else { score_text_u(s.game.sets) }
+        let first_label = if count_third { "SOLVED" } else { "SCORE" }
         v.row("stats", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, gap: 0.0 }) { mut v =>
-            stat_cell(mut v, "sets", score_text_u(s.game.sets), "SCORE", sets_ink, quiet)
+            stat_cell(mut v, "sets", first_value, first_label, sets_ink, quiet)
             divider(mut v, "sep1")
             stat_cell(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
             divider(mut v, "sep2")

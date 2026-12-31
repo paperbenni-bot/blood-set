@@ -112,6 +112,10 @@ pub fn misses_text(n: u64) -> str {
     if n == 1u64 { "1 miss" } else { "$n misses" }
 }
 
+pub fn hints_text(n: u64) -> str {
+    if n == 1u64 { "1 hint" } else { "$n hints" }
+}
+
 /// Label for the count-limit chips: cards for Full/Multi, puzzles for Find the third.
 pub fn count_choice_label(mode: u64, value: u64) -> str {
     if mode == MODE_FIND_THIRD { "$value puzzles" } else { "$value cards" }
@@ -253,7 +257,7 @@ pub fn status_token(s: State) -> u64 {
         7u64
     }
     let picked = if s.mode == MODE_FIND_THIRD {
-        s.game.sets % 16u64
+        if limit_kind(s) == LIMIT_CARDS { s.solved % 16u64 } else { s.game.sets % 16u64 }
     } else {
         s.game.selected.len() % 4u64
     }
