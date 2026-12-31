@@ -2,7 +2,7 @@
 /// cdylib with the Blood game from `set_core`.
 Package {
     name: "set_android"
-    version: "0.15.1"
+    version: "0.16.0"
     entry: "setapp.main"
     deps: [
         Dep { name: "set_core", source: .Path { path: "../core" } },

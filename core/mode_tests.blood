@@ -393,7 +393,7 @@ test "find-the-third round limit asks for a top-10 name and saves the score" {
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     assert center_of(w, panel.child("score_box")) is .None
     // The leaderboard opens on the round's format and switching format changes the list.
-    let scores = panel.child("actions").child("scores")
+    let scores = panel.child("actions").child("secondary").child("scores")
     let .Some((lx, ly)) = center_of(w, scores) else { assert false; return }
     tap(mut w, mut st, lx, ly)
     assert st.screen == setui.SCREEN_LEADERBOARD
@@ -893,7 +893,12 @@ fn assert_game_over_home_action(name: str) {
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    let home = ui.key("root").child("over").child("panel").child("actions").child("home")
+    let actions = ui.key("root").child("over").child("panel").child("actions")
+    let home = if name == "over" || name == "third_over" {
+        actions.child("secondary").child("home")
+    } else {
+        actions.child("home")
+    }
     let .Some((hx, hy)) = center_of(w, home) else { assert false; return }
     tap(mut w, mut st, hx, hy)
     assert st.screen == setui.SCREEN_HOME

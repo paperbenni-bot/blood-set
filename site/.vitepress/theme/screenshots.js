@@ -3,7 +3,8 @@ export const categories = [
   { id: 'menus', label: 'Home & menus' },
   { id: 'full', label: 'Full game' },
   { id: 'third', label: 'Find the third' },
-  { id: 'multi', label: 'Multiplayer' }
+  { id: 'multi', label: 'Multiplayer' },
+  { id: 'landscape', label: 'Landscape' }
 ]
 
 export const screenshots = [
@@ -142,5 +143,29 @@ export const screenshots = [
     category: 'multi',
     alt: 'Multiplayer player breakdown: sets found as miniature three-card strips with points and hint labels',
     caption: 'Tap any player to see every set they found.'
+  },
+  {
+    id: 'landscape-home',
+    file: 'landscape-home.png',
+    title: 'Home in landscape',
+    category: 'landscape',
+    alt: 'Home menu in landscape: brand, actions and version on the left, mode list on the right',
+    caption: 'Home adapts to wide screens with actions and modes side by side.'
+  },
+  {
+    id: 'landscape-game',
+    file: 'landscape-game.png',
+    title: 'Full game in landscape',
+    category: 'landscape',
+    alt: 'Full game in landscape: wide card grid with compact status, Hint and New Game in one footer row',
+    caption: 'The game board and one-row footer use the full landscape width.'
+  },
+  {
+    id: 'landscape-game-over',
+    file: 'landscape-game-over.png',
+    title: 'Game over in landscape',
+    category: 'landscape',
+    alt: 'Landscape game over panel with final stats, score prompt and stacked Play Again, Home and Leaderboard buttons',
+    caption: 'Stats and score prompt sit beside stacked post-game actions.'
   }
 ]

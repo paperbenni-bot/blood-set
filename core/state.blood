@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.15.1"
+pub const APP_VERSION: str = "0.16.0"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -243,9 +243,11 @@ pub struct State {
     pub clock_anim_no: u64 = 0u64
     pub reduce_motion: bool = false
     /// Safe-area insets in points, set from Android's window insets / display cutout
-    /// (status bar and notch at the top, navigation bar at the bottom). Zero on Linux.
+    /// (top/bottom bars and cutout, plus side cutouts in landscape). Zero on Linux.
     pub safe_top: f32 = 0.0
     pub safe_bottom: f32 = 0.0
+    pub safe_left: f32 = 0.0
+    pub safe_right: f32 = 0.0
     /// Latest release reported by the platform updater, and where its download is.
     pub update_stage: u64 = UPDATE_NONE
     pub update_tag: str = ""

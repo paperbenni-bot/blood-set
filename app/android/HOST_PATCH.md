@@ -14,13 +14,18 @@ checked in.
 
 ## `host/native_activity.c`
 
-1. **Safe-area insets (event kind 200).**
-   - `BLOOD_ANDROID_EV_INSETS 200u`.
-   - `blood_android_read_insets_px()` reads `WindowInsets` (`getSystemWindowInsetTop/Bottom`)
-     and `DisplayCutout` (`getSafeInsetTop/Bottom`) over JNI.
-   - `blood_android_dispatch_insets()` sends `a` = top, `b` = bottom (1/16 dp) after window
-     configuration and on focus/content-rect changes.
-   - Handled in `app/main.blood`: updates `State.safe_top/safe_bottom`.
+1. **Safe-area insets (event kinds 200 and 203).**
+   - `BLOOD_ANDROID_EV_INSETS 200u` and `BLOOD_ANDROID_EV_INSETS_SIDE 203u`.
+   - `blood_android_read_insets_px()` reads `WindowInsets`
+     (`getSystemWindowInsetTop/Bottom/Left/Right`) and `DisplayCutout`
+     (`getSafeInsetTop/Bottom/Left/Right`) over JNI, so landscape cutouts and side
+     navigation bars are included.
+   - `blood_android_dispatch_insets()` sends top/bottom as event 200 and left/right as
+     event 203 (`a`/`b`, 1/16 dp) after window configuration and on focus/content-rect
+     changes.
+   - Handled in `app/main.blood`: updates
+     `State.safe_top/safe_bottom/safe_left/safe_right`; the layouts pad content and
+     overlays by these insets.
 
 2. **Auto-updater bridge (event kind 201).**
    - `BLOOD_ANDROID_EV_UPDATE 201u`; `a` = stage (1 downloading, 2 ready, 3 failed) and the

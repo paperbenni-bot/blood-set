@@ -7,6 +7,12 @@ pub fn center_of(w: ui.Scene<setui.Msg>, id: ui.Id) -> Option<(f32, f32)> {
     if r.w <= 0.0 || r.h <= 0.0 { return .None }
     .Some((r.x + r.w * 0.5, r.y + r.h * 0.5))
 }
+/// True when the node exists and its presented rect lies inside the viewport.
+pub fn inside(w: ui.Scene<setui.Msg>, id: ui.Id, vw: f32, vh: f32) -> bool {
+    let .Some(row) = w.slab.shown.find(id) else { return false }
+    let r = w.slab.shown.presented[row]
+    r.w > 0.0 && r.h > 0.0 && r.x >= -0.01 && r.y >= -0.01 && r.x + r.w <= vw + 0.01 && r.y + r.h <= vh + 0.01
+}
 pub fn card_center(w: ui.Scene<setui.Msg>, idx: u64) -> Option<(f32, f32)> {
     let grid = ui.key("root").child("main").child("grid")
     for r in 0..8u64 {

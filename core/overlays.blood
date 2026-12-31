@@ -30,9 +30,9 @@ pub fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
         radius: 13.0
         border_w: 1.0
         border: .Some(rgba(0xFF_FFFF, 0.22))
-        shadow_blur: 14.0
-        shadow_dy: 4.0
-        shadow_alpha: 0.28
+        shadow_blur: 18.0
+        shadow_dy: 6.0
+        shadow_alpha: 0.36
         fade_enter: true
         enter_dy: -8.0
         animate: true
@@ -83,7 +83,10 @@ pub fn update_banner(mut v: ui.View<Msg>, s: State, quiet: ui.Color) {
 }
 
 fn over_stat(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Color, quiet: ui.Color) {
-    let value_style = v.style(text_style(font_center(20.0, ui.FACE_BOLD), ink))
+    // Hundredths ("M:SS.cc") need a slightly smaller glyph so the time never wraps in
+    // the four-column portrait stats row.
+    let value_size = if value.len() > 5u64 { 16.5 } else { 20.0 }
+    let value_style = v.style(text_style(font_center(value_size, ui.FACE_BOLD), ink))
     let label_style = v.style(text_style(font_center(9.0, ui.FACE_BOLD), quiet))
     v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
         v.text("v", value, value_style)
@@ -219,6 +222,86 @@ fn multi_player_detail(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.C
     let section_st = v.style(text_style(section_font, quiet))
     let empty_title = v.style(text_style(font_center(15.0, ui.FACE_BOLD), ink))
     let empty_detail = v.style(text_style(font_center(12.0, ui.FACE_MEDIUM), quiet))
+    let n = p.found.len()
+    let empty_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.04))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.10))
+        radius: 14.0
+    })
+    if landscape(vp) {
+        v.row("detail_body", ui.Box { w: .Fill, h: .Fill, gap: 16.0, align: .Start }) { mut v =>
+            v.col("detail_left", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Start }) { mut v =>
+                v.row("detail_top", ui.Box {
+                    w: .Fill, h: .Fixed(32.0), gap: 8.0, align: .Center, justify: .SpaceBetween
+                }) { mut v =>
+                    v.row("back", ui.Box {
+                        w: .Hug, h: .Fill, style: back_st, align: .Center, justify: .Center, gap: 3.0,
+                        pad: ui.Insets.xy(8.0, 0.0)
+                    }) { mut v =>
+                        v.on_click(Msg.ClosePlayerResult)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                        v.text("l", "Results", back_label)
+                    }
+                    v.row("place", ui.Box {
+                        w: .Hug, h: .Fixed(24.0), style: place_box_st, align: .Center, justify: .Center,
+                        pad: ui.Insets.xy(9.0, 0.0)
+                    }) { mut v =>
+                        let label = if place == 1u64 { "WINNER · 1st" } else { "${place_label(place)} place" }
+                        v.text("l", label, place_text_st)
+                    }
+                }
+                v.row("player", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.rect("dot", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: dot_st })
+                    v.decorative()
+                    v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start }) { mut v =>
+                        v.text_box("name", p.name, .Fill, .Hug, name_st)
+                        v.text_box("meta", player_result_meta(p), .Fill, .Hug, meta_st)
+                    }
+                    v.col("score", ui.Box { w: .Hug, h: .Hug, align: .End, justify: .Center }) { mut v =>
+                        v.text("v", points_text(p.sets), score_st)
+                    }
+                }
+                v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.decorative()
+                }
+                v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    v.row("again", ui.Box {
+                        w: .Fill, h: .Fixed(52.0), style: play_box, align: .Center, justify: .Center, gap: 7.0
+                    }) { mut v =>
+                        v.on_click(Msg.NewGame)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                        v.text("l", "Play Again", play_label)
+                    }
+                    v.row("home", ui.Box {
+                        w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                    }) { mut v =>
+                        v.on_click(Msg.AskLeaveGame)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                        v.text("l", "Home", alt_label)
+                    }
+                }
+            }
+            v.col("detail_right", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Start }) { mut v =>
+                v.text("sets_title", "SETS FOUND (${n})", section_st)
+                if n == 0u64 {
+                    v.col("empty", ui.Box {
+                        w: .Fill, h: .Fill, style: empty_st, align: .Center, justify: .Center, gap: 3.0
+                    }) { mut v =>
+                        v.text("t", "No sets found", empty_title)
+                        v.text("d", "Better luck next round.", empty_detail)
+                    }
+                } else {
+                    v.scroll("sets", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+                        for i in 0..n {
+                            multi_set_row(mut v, s, i, p.found[i], quiet)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     v.row("detail_top", ui.Box {
         w: .Fill, h: .Fixed(32.0), gap: 8.0, align: .Center, justify: .SpaceBetween
     }) { mut v =>
@@ -249,15 +332,8 @@ fn multi_player_detail(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.C
             v.text("v", points_text(p.sets), score_st)
         }
     }
-    let n = p.found.len()
     v.text("sets_title", "SETS FOUND (${n})", section_st)
     if n == 0u64 {
-        let empty_st = v.style(ui.Style {
-            bg: .Some(rgba(0xFF_FFFF, 0.04))
-            border_w: 1.0
-            border: .Some(rgba(0xFF_FFFF, 0.10))
-            radius: 14.0
-        })
         v.col("empty", ui.Box {
             w: .Fill, h: .Fixed(92.0), style: empty_st, align: .Center, justify: .Center, gap: 3.0
         }) { mut v =>
@@ -268,7 +344,7 @@ fn multi_player_detail(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.C
         let row_h = 66.0
         let gap = 8.0
         let content_h = n.to_f32() * row_h + (n - 1u64).to_f32() * gap
-        let max_h = std.num.max<f32>(110.0, vp.h - 288.0 - s.safe_top - s.safe_bottom)
+        let max_h = std.num.max<f32>(110.0, vp.h - 342.0 - s.safe_top - s.safe_bottom)
         let list_h = std.num.min<f32>(content_h, max_h)
         v.scroll("sets", ui.Box { w: .Fill, h: .Fixed(list_h), gap: 8.0 }) { mut v =>
             for i in 0..n {
@@ -276,16 +352,16 @@ fn multi_player_detail(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.C
             }
         }
     }
-    v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
+    v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         v.row("again", ui.Box {
-            w: .Fill, h: .Fill, style: play_box, align: .Center, justify: .Center, gap: 7.0
+            w: .Fill, h: .Fixed(52.0), style: play_box, align: .Center, justify: .Center, gap: 7.0
         }) { mut v =>
             v.on_click(Msg.NewGame)
             v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
             v.text("l", "Play Again", play_label)
         }
         v.row("home", ui.Box {
-            w: .Fixed(108.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+            w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
         }) { mut v =>
             v.on_click(Msg.AskLeaveGame)
             v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
@@ -306,6 +382,42 @@ fn multi_standings(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color
     let footer_st = v.style(text_style(font_center(12.0, ui.FACE_SEMIBOLD), quiet))
     let hint_st = v.style(text_style(font_center(11.0, ui.FACE_MEDIUM), quiet))
     let order = ranked_players(s)
+    if landscape(v.vp()) {
+        v.row("result_body", ui.Box { w: .Fill, h: .Fill, gap: 18.0, align: .Start }) { mut v =>
+            v.col("result_left", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                v.text("kicker", "MULTIPLAYER · ${format_label(MODE_MULTI, limit_kind(s), limit_value(s))}", kicker_st)
+                v.text_box("title", winner_headline(s), .Fill, .Hug, title_st)
+                v.text_box("detail", winner_detail(s), .Fill, .Hug, detail_st)
+                v.col("spacer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.decorative()
+                }
+                v.text_box("summary", multiplayer_summary(s), .Fill, .Hug, footer_st)
+                v.text("hint", "Tap a player to see their sets", hint_st)
+                v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    v.row("again", ui.Box {
+                        w: .Fill, h: .Fixed(52.0), style: play_box, align: .Center, justify: .Center, gap: 7.0
+                    }) { mut v =>
+                        v.on_click(Msg.NewGame)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                        v.text("l", "Play Again", play_label)
+                    }
+                    v.row("home", ui.Box {
+                        w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                    }) { mut v =>
+                        v.on_click(Msg.AskLeaveGame)
+                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                        v.text("l", "Home", alt_label)
+                    }
+                }
+            }
+            v.scroll("standings", ui.Box { w: .Fill, h: .Fill, gap: 7.0 }) { mut v =>
+                for rank_ix in 0..order.len() {
+                    multi_result_row(mut v, s, order[rank_ix], ink, quiet)
+                }
+            }
+        }
+        return
+    }
     v.text("kicker", "MULTIPLAYER · ${format_label(MODE_MULTI, limit_kind(s), limit_value(s))}", kicker_st)
     v.text_box("title", winner_headline(s), .Fill, .Hug, title_st)
     v.text_box("detail", winner_detail(s), .Fill, .Hug, detail_st)
@@ -316,16 +428,16 @@ fn multi_standings(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color
     }
     v.text_box("summary", multiplayer_summary(s), .Fill, .Hug, footer_st)
     v.text("hint", "Tap a player to see their sets", hint_st)
-    v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
+    v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         v.row("again", ui.Box {
-            w: .Fill, h: .Fill, style: play_box, align: .Center, justify: .Center, gap: 7.0
+            w: .Fill, h: .Fixed(52.0), style: play_box, align: .Center, justify: .Center, gap: 7.0
         }) { mut v =>
             v.on_click(Msg.NewGame)
             v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
             v.text("l", "Play Again", play_label)
         }
         v.row("home", ui.Box {
-            w: .Fixed(108.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+            w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
         }) { mut v =>
             v.on_click(Msg.AskLeaveGame)
             v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
@@ -338,15 +450,22 @@ fn multiplayer_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
     backdrop: ui.StyleId, panel: ui.StyleId, play_label: ui.StyleId, play_box: ui.StyleId,
     alt_label: ui.StyleId, alt_box: ui.StyleId) {
     let detail_open = result_player_open(s)
+    let land = landscape(v.vp())
     v.col("over", ui.Box {
-        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center,
+        pad: ui.Insets {
+            left: 22.0 + s.safe_left, top: 22.0 + s.safe_top,
+            right: 22.0 + s.safe_right, bottom: 22.0 + s.safe_bottom
+        }
     }) { mut v =>
         if detail_open {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ClosePlayerResult)
         } else {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
         }
-        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
+        v.col("panel", ui.Box {
+            w: .Fill, h: if land { .Fill } else { .Hug }, style: panel, align: .Center, gap: 10.0
+        }) { mut v =>
             if detail_open {
                 multi_player_detail(mut v, s, ink, quiet, play_label, play_box, alt_label, alt_box)
             } else {
@@ -459,8 +578,92 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     } else {
         ""
     }
+    if landscape(v.vp()) {
+        let time_value = if limit_kind(s) == LIMIT_CARDS {
+            time_text_precise(s.elapsed_ns)
+        } else {
+            time_text(s.elapsed_ns)
+        }
+        v.col("over", ui.Box {
+            w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center,
+            pad: ui.Insets {
+                left: 22.0 + s.safe_left, top: 14.0 + s.safe_top,
+                right: 22.0 + s.safe_right, bottom: 14.0 + s.safe_bottom
+            }
+        }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
+            v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
+                v.row("over_body", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center }) { mut v =>
+                    v.col("over_left", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                        v.text("title", title_text, title)
+                        if detail_text.len() > 0u64 {
+                            v.text_box("detail", detail_text, .Fill, .Hug, detail)
+                        }
+                        v.row("stats", ui.Box {
+                            w: .Fill, h: .Fixed(54.0), gap: 0.0, align: .Center, justify: .SpaceBetween
+                        }) { mut v =>
+                            over_stat(mut v, "sets", if count_third { "${s.solved}" } else { score_text_u(s.game.sets) }, if count_third { "SOLVED" } else { "SCORE" }, ink, quiet)
+                            divider(mut v, "osep1")
+                            over_stat(mut v, "misses", "${s.game.mistakes}", "MISSES", ink, quiet)
+                            divider(mut v, "osep2")
+                            over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
+                            divider(mut v, "osep3")
+                            over_stat(mut v, "time", time_value, "TIME", ink, quiet)
+                        }
+                        if s.score_qualifies && !s.score_saved {
+                            v.row("score_box", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.field(
+                                    "name",
+                                    score_field_hint(s),
+                                    score_field_value(s),
+                                    ui.FieldSpec { w: .Fill, h: .Fixed(44.0), style: field_style },
+                                    |move value| Msg.SetScoreName { value }
+                                )
+                                v.row("save", ui.Box {
+                                    w: .Fixed(92.0), h: .Fixed(44.0), style: save_box, align: .Center, justify: .Center
+                                }) { mut v =>
+                                    v.on_click(Msg.SaveScore)
+                                    v.text("l", "Save", save_label)
+                                }
+                            }
+                        }
+                    }
+                    v.col("over_right", ui.Box { w: .Fixed(220.0), h: .Hug, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+                        v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                            v.row("again", ui.Box {
+                                w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center, gap: 5.0
+                            }) { mut v =>
+                                v.on_click(Msg.NewGame)
+                                v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_ROTATE_CCW))
+                                v.text("l", "Play Again", new_label)
+                            }
+                            v.row("home", ui.Box {
+                                w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                            }) { mut v =>
+                                v.on_click(Msg.AskLeaveGame)
+                                v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                                v.text("l", "Home", alt_label)
+                            }
+                            v.row("scores", ui.Box {
+                                w: .Fill, h: .Fixed(46.0), style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                            }) { mut v =>
+                                v.on_click(Msg.OpenLeaderboard)
+                                v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_TROPHY))
+                                v.text("l", "Leaderboard", alt_label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     v.col("over", ui.Box {
-        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center,
+        pad: ui.Insets {
+            left: 22.0 + s.safe_left, top: 22.0 + s.safe_top,
+            right: 22.0 + s.safe_right, bottom: 22.0 + s.safe_bottom
+        }
     }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
         v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 12.0 }) { mut v =>
@@ -477,7 +680,12 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                 divider(mut v, "osep2")
                 over_stat(mut v, "hints", "${s.game.hints}", "HINTS", ink, quiet)
                 divider(mut v, "osep3")
-                over_stat(mut v, "time", time_text(s.elapsed_ns), "TIME", ink, quiet)
+                let time_value = if limit_kind(s) == LIMIT_CARDS {
+                    time_text_precise(s.elapsed_ns)
+                } else {
+                    time_text(s.elapsed_ns)
+                }
+                over_stat(mut v, "time", time_value, "TIME", ink, quiet)
             }
             if s.mode == MODE_MULTI {
                 v.text_box("final", final_scores, .Fill, .Hug, multi_line)
@@ -500,27 +708,29 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                 }
             }
             if solo_scored {
-                v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
+                v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                     v.row("again", ui.Box {
-                        w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 5.0
+                        w: .Fill, h: .Fixed(52.0), style: new_box, align: .Center, justify: .Center, gap: 5.0
                     }) { mut v =>
                         v.on_click(Msg.NewGame)
                         v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_ROTATE_CCW))
                         v.text("l", "Play Again", new_label)
                     }
-                    v.row("scores", ui.Box {
-                        w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
-                    }) { mut v =>
-                        v.on_click(Msg.OpenLeaderboard)
-                        v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_TROPHY))
-                        v.text("l", "Leaderboard", alt_label)
-                    }
-                    v.row("home", ui.Box {
-                        w: .Fixed(78.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
-                    }) { mut v =>
-                        v.on_click(Msg.AskLeaveGame)
-                        v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_CHEVRON_LEFT))
-                        v.text("l", "Home", alt_label)
+                    v.row("secondary", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 8.0 }) { mut v =>
+                        v.row("home", ui.Box {
+                            w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                        }) { mut v =>
+                            v.on_click(Msg.AskLeaveGame)
+                            v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                            v.text("l", "Home", alt_label)
+                        }
+                        v.row("scores", ui.Box {
+                            w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                        }) { mut v =>
+                            v.on_click(Msg.OpenLeaderboard)
+                            v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_TROPHY))
+                            v.text("l", "Leaderboard", alt_label)
+                        }
                     }
                 }
             } else {
@@ -592,7 +802,11 @@ pub fn confirm_dialog(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
         transition: .Curve(motion.POP.enter)
     })
     v.col("confirm", ui.Box {
-        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center,
+        pad: ui.Insets {
+            left: 22.0 + s.safe_left, top: 22.0 + s.safe_top,
+            right: 22.0 + s.safe_right, bottom: 22.0 + s.safe_bottom
+        }
     }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelConfirm)
         v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
@@ -728,7 +942,7 @@ pub fn penalty_overlay(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color) {
     let fade_in = std.num.min<f32>(1.0, dt / 0.08)
     let fade_out = if t > 0.68 { std.num.max<f32>(0.0, (1.0 - t) / 0.32) } else { 1.0 }
     let opacity = std.num.min<f32>(fade_in, fade_out)
-    let base_y = 12.0 + s.safe_top + 58.0 + (if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 })
+    let base_y = 12.0 + s.safe_top + 58.0
     let eased = 1.0 - (1.0 - t) * (1.0 - t)
     let top_pad = base_y + 8.0 - 16.0 * eased
     let is_time = s.penalty_kind == PENALTY_TIME
@@ -760,7 +974,7 @@ pub fn penalty_overlay(mut v: ui.View<Msg>, s: State, now: u64, ink: ui.Color) {
     let tag_st = v.style(text_style(tag_font, col_salmon()))
     v.col("penalty_fx", ui.Box {
         w: .Fill, h: .Hug, align: .Center, justify: .Start,
-        pad: ui.Insets { left: 0.0, top: top_pad, right: 0.0, bottom: 0.0 }
+        pad: ui.Insets { left: s.safe_left, top: top_pad, right: s.safe_right, bottom: 0.0 }
     }) { mut v =>
         v.row("badge", ui.Box {
             w: .Hug, h: .Hug, style: badge_st, align: .Center, justify: .Center, gap: 7.0,

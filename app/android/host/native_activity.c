@@ -63,6 +63,9 @@
 // App-defined wire event: full UTF-8 text + UTF-16 selection from the Java ImeBridge.
 // `a` = selection anchor (UTF-16 units), `b` = caret (UTF-16 units).
 #define BLOOD_ANDROID_EV_IME_TEXT           202u
+// App-defined wire event: side safe-area insets in 1/16 dp, `a` = left
+// (landscape display cutout), `b` = right. Handled as kind 203 by the app.
+#define BLOOD_ANDROID_EV_INSETS_SIDE        203u
 
 #ifndef AMOTION_EVENT_FLAG_CANCELED
 #define AMOTION_EVENT_FLAG_CANCELED 0x20
@@ -736,11 +739,15 @@ static void blood_android_jni_read_inset(
 }
 
 // Reads the current safe-area insets in physical pixels: the larger of the system bar
-// inset and the display cutout (notch / punch hole) inset on the top and bottom edges.
-// API 28+ (minSdk 28). Returns false when JNI or the window is not ready yet.
-static bool blood_android_read_insets_px(ANativeActivity *activity, jint *top_px, jint *bottom_px) {
+// inset and the display cutout (notch / punch hole) inset on each edge, including the
+// left/right edges used when the phone is in landscape. API 28+ (minSdk 28).
+// Returns false when JNI or the window is not ready yet.
+static bool blood_android_read_insets_px(ANativeActivity *activity, jint *top_px, jint *bottom_px,
+    jint *left_px, jint *right_px) {
     *top_px = 0;
     *bottom_px = 0;
+    *left_px = 0;
+    *right_px = 0;
     if (activity == NULL || activity->clazz == NULL) return false;
     bool attached = false;
     JNIEnv *env = blood_android_jni_env(activity, &attached);
@@ -766,6 +773,8 @@ static bool blood_android_read_insets_px(ANativeActivity *activity, jint *top_px
     if (blood_android_jni_clear_exception(env) || insets == NULL) goto done;
     blood_android_jni_read_inset(env, insets, "getSystemWindowInsetTop", "()I", top_px);
     blood_android_jni_read_inset(env, insets, "getSystemWindowInsetBottom", "()I", bottom_px);
+    blood_android_jni_read_inset(env, insets, "getSystemWindowInsetLeft", "()I", left_px);
+    blood_android_jni_read_inset(env, insets, "getSystemWindowInsetRight", "()I", right_px);
     method = blood_android_jni_method(
         env, insets, "getDisplayCutout", "()Landroid/view/DisplayCutout;");
     if (method != NULL) {
@@ -773,6 +782,8 @@ static bool blood_android_read_insets_px(ANativeActivity *activity, jint *top_px
         if (!blood_android_jni_clear_exception(env) && cutout != NULL) {
             blood_android_jni_read_inset(env, cutout, "getSafeInsetTop", "()I", top_px);
             blood_android_jni_read_inset(env, cutout, "getSafeInsetBottom", "()I", bottom_px);
+            blood_android_jni_read_inset(env, cutout, "getSafeInsetLeft", "()I", left_px);
+            blood_android_jni_read_inset(env, cutout, "getSafeInsetRight", "()I", right_px);
         }
     }
     ok = true;
@@ -1084,7 +1095,8 @@ static void blood_android_on_frame_ns(int64_t frame_time_ns, void *data) {
 }
 
 // Caller must hold a pin. Reads the safe-area insets through JNI and sends them to the
-// app as BLOOD_ANDROID_EV_INSETS (`a` = top, `b` = bottom, both in 1/16 dp).
+// app as BLOOD_ANDROID_EV_INSETS (top/bottom) and BLOOD_ANDROID_EV_INSETS_SIDE
+// (left/right), all in 1/16 dp.
 static bool blood_android_dispatch_insets(BloodAndroidHost *host) {
     if (host == NULL || host->activity == NULL || !host->configured ||
         host->window == NULL || host->handle == 0uLL || host->destroyed ||
@@ -1093,11 +1105,18 @@ static bool blood_android_dispatch_insets(BloodAndroidHost *host) {
     }
     jint top_px = 0;
     jint bottom_px = 0;
-    if (!blood_android_read_insets_px(host->activity, &top_px, &bottom_px)) return false;
+    jint left_px = 0;
+    jint right_px = 0;
+    if (!blood_android_read_insets_px(
+            host->activity, &top_px, &bottom_px, &left_px, &right_px)) return false;
     int32_t top = blood_android_fixed16_px((float)top_px, host->scale);
     int32_t bottom = blood_android_fixed16_px((float)bottom_px, host->scale);
+    int32_t left = blood_android_fixed16_px((float)left_px, host->scale);
+    int32_t right = blood_android_fixed16_px((float)right_px, host->scale);
     (void)blood_android_dispatch_pinned(
         host, BLOOD_ANDROID_EV_INSETS, 0u, top, bottom, blood_android_mono_ns(), NULL, 0, true);
+    (void)blood_android_dispatch_pinned(
+        host, BLOOD_ANDROID_EV_INSETS_SIDE, 0u, left, right, blood_android_mono_ns(), NULL, 0, true);
     return true;
 }
 

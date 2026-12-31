@@ -84,8 +84,8 @@ onBeforeUnmount(() => {
           <h2>On the table.</h2>
           <p class="section-lead">
             Every shot below is a 2× native render of the shared UI code — the same
-            screenshots as the README, covering menus, Full game, Find the third and
-            Multiplayer. Click one to enlarge.
+            screenshots as the README, covering menus, Full game, Find the third,
+            Multiplayer and landscape layouts. Click one to enlarge.
           </p>
         </div>
         <a class="gallery-repo-link" href="https://github.com/paperbenni-bot/blood-set#screenshots">

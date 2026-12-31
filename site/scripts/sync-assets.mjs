@@ -25,7 +25,10 @@ const files = [
   'who.png',
   'wrong.png',
   'multi-over.png',
-  'multi-detail.png'
+  'multi-detail.png',
+  'landscape-home.png',
+  'landscape-game.png',
+  'landscape-game-over.png'
 ]
 
 rmSync(dest, { recursive: true, force: true })

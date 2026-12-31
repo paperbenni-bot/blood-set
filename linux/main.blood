@@ -83,6 +83,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
     let demo = "fresh"
     let demo_arg = false
     let headless = false
+    let landscape = false
     let i: u64 = 0u64
     while i < args.len() {
         if args[i] == "--demo" && i + 1u64 < args.len() {
@@ -91,9 +92,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
             i += 1u64
         } else if args[i] == "--headless-render" {
             headless = true
+        } else if args[i] == "--landscape" {
+            landscape = true
         }
         i += 1u64
     }
+    let win_w: f32 = if landscape { 860.0 } else { 411.0 }
+    let win_h: f32 = if landscape { 411.0 } else { 860.0 }
     // Resolve the executable path before an update replaces it: /proc/self/exe would
     // otherwise read "<path> (deleted)" when restarting after the atomic rename.
     let exe_path = std.os.self_path()?
@@ -113,13 +118,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Proces
     let fetch_cfg = http.ClientFetchConfig { allow_http: local_api, allow_private_ips: local_api }
 
     provide { ui.WindowHost } {
-        let sh = ui.Window.open(411.0, 860.0, "Set", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+        let sh = ui.Window.open(win_w, win_h, "Set", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
         if !sh.is_open() { return 2u8 }
         defer sh.close()
         let host = ui.Window.host_handle(sh)
         state.images = setui.upload_symbol_images(host)
         state.icons = setui.upload_icon_images(host)
-        let scene = ui.Scene.new<setui.Msg>(411.0, 860.0)
+        let scene = ui.Scene.new<setui.Msg>(win_w, win_h)
         if interactive {
             if state.game.phase == setgame.Phase.Playing {
                 // Seed the 500 ms clock tick; setui.on re-arms each Tick thereafter.

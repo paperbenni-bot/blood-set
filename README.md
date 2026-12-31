@@ -14,7 +14,7 @@ stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.15.1. The game rules and UI are covered by 67 host tests (`blood test`), CI
+> Status: v0.16.0. The game rules and UI are covered by 71 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the VitePress website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -50,9 +50,9 @@ stuck.
   &nbsp;
   <img src="screenshots/confirm.png" width="23%" alt="New Game confirmation popup">
   &nbsp;
-  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with final stats, Play Again, Leaderboard and Home buttons">
+  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with final stats, Play Again row, and Home and Leaderboard on a second row">
   &nbsp;
-  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt, Play Again, Leaderboard and Home buttons">
+  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt, Play Again row, and Home and Leaderboard on a second row">
 </p>
 <p align="center">
   <img src="screenshots/multi-over.png" width="30%" alt="Multiplayer final standings: winner headline, ranked players with scores and set counts">
@@ -60,16 +60,24 @@ stuck.
   <img src="screenshots/multi-detail.png" width="30%" alt="Multiplayer player breakdown: sets found as miniature three-card strips with points and hint labels">
 </p>
 <p align="center">
-  <img src="screenshots/update.png" width="40%" alt="Update banner at the top with an Install button">
+  <img src="screenshots/update.png" width="40%" alt="Update banner overlaid at the top with an Install button">
+</p>
+<p align="center">
+  <img src="screenshots/landscape-home.png" width="49%" alt="Home menu in landscape: brand, actions and version on the left, mode list on the right">
+  &nbsp;
+  <img src="screenshots/landscape-game.png" width="49%" alt="Full game in landscape: wide card grid with compact status, Hint and New Game in one footer row">
+</p>
+<p align="center">
+  <img src="screenshots/landscape-game-over.png" width="72%" alt="Landscape game over panel with final stats, score prompt and stacked Play Again, Home and Leaderboard buttons">
 </p>
 
 These renders come from the native Linux build of the same `setui` screen
-(`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
-layout and drawing code that ships in the Android APK. The states are produced by
-`--demo <state>` through the same update/pick code (`home`, `options`, `options_third`,
-`leaderboard`, `setup`, `multi`, `multi_over`, `multi_detail`, `who`, `who_wrong`, `wrong`,
-`fresh`, `third`, `third_hint`, `third_over`, `penalty`, `picked`, `hint`, `invalid`,
-`confirm`, `over`, `update`).
+(`./build/set-linux --headless-render ...`, 2× scale = 822×1720; add `--landscape` for
+860×411 at 2×), so they show the exact layout and drawing code that ships in the Android
+APK. The states are produced by `--demo <state>` through the same update/pick code
+(`home`, `options`, `options_third`, `leaderboard`, `setup`, `multi`, `multi_over`,
+`multi_detail`, `who`, `who_wrong`, `wrong`, `fresh`, `third`, `third_hint`, `third_over`,
+`penalty`, `picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
 
 ## What it does
 
@@ -105,7 +113,9 @@ layout and drawing code that ships in the Android APK. The states are produced b
   Timed formats in both modes rank by score in half-points (a clean find is 1 point, one
   hint 0.5, two or more hints 0) descending, then fewer misses, fewer hints and faster
   time. Count formats rank by finish time ascending, then fewer misses, fewer hints and
-  higher score: Find-the-third puzzle races use adjusted time (every finisher solves all
+  higher score; finish time is shown to hundredths of a second (`M:SS.cc`) on the
+  leaderboard and count-round game-over stats so sub-second races stay distinguishable:
+  Find-the-third puzzle races use adjusted time (every finisher solves all
   puzzles; wrong answers add 5 seconds, hints add 3 seconds), while Full game card-limited
   boards use raw finish time, so ending the deck early with stranded cards is allowed and
   can win. A finished solo round enters its format's top 10 when a timed score is above
@@ -152,9 +162,12 @@ layout and drawing code that ships in the Android APK. The states are produced b
   placement and score plus every set they found as a miniature three-card strip, tagged
   with the points earned and whether it was hinted. The breakdown scrolls for long
   histories, and Back returns to the standings without losing Play Again. Every
-  round-complete panel has a visible **Home** action beside Play Again (alongside
-  Leaderboard in solo modes), so you can leave the finished round without relying on
-  system Back.
+  round-complete panel has a visible **Home** action, so you can leave the finished round
+  without relying on system Back. Actions use two rows: solo panels put **Play Again** on
+  the first row and **Home** (with the left arrow) on the left plus **Leaderboard** on the
+  right of the second row; multiplayer standings and player detail put Play Again on the
+  first row and a full-width **Home** row underneath. In landscape the right-hand action
+  column stacks Play Again, Home and Leaderboard vertically so none of the labels wrap.
 - **Mobile text entry for names.** On Android, tapping a player-name field or the
   solo leaderboard name field (in Find the third and Full game) focuses the Blood field
   and opens the system keyboard through a small Java IME bridge (`ImeBridge.java`, a
@@ -244,7 +257,9 @@ layout and drawing code that ships in the Android APK. The states are produced b
   refresh icon. It starts an immediate background check (not just the automatic startup
   check) and reports through the update banner: “Checking for updates…”, then either the
   normal **Update … ready → Install** banner for a newer release, **“You're up to date”**
-  or **“Update check failed”** (dismissable ×). Linux writes a request for its long-lived
+  or **“Update check failed”** (dismissable ×). The update banner lives in a root overlay
+  layer, so showing, updating or dismissing it never shifts the board, footer or other
+  content underneath. Linux writes a request for its long-lived
   updater worker and polls the status file; Android calls the Java `manualCheck` shim and
   receives the result as event 201.
 - **Consistent icons.** Menu/back, mode cards, Leaderboard, multiplayer controls, Hint,
@@ -258,12 +273,22 @@ layout and drawing code that ships in the Android APK. The states are produced b
   spring transitions (reduced-motion settings snap geometry as usual).
 - **No dead ends.** A game-over panel shows why the round ended, the final stats, Play
   Again, and for solo modes the top-10 name prompt and a Leaderboard button.
+- **Landscape and wide layouts.** The Android activity is no longer portrait-locked, and
+  every screen switches layout when the viewport is wider than tall: Home places the
+  brand, actions and version in a left column with the mode list on the right; Options
+  keeps its buttons wide; Setup splits players (left) from round length and Start (right);
+  Leaderboard splits format tabs (left) from a scrollable list (right); the game keeps a
+  compact one-row footer with status beside Hint and New Game; Find the third puts the
+  given pair beside the options; and game-over/multiplayer panels use side-by-side
+  content with stacked actions. The same responsive code handles resized Linux windows.
 - **Safe areas on notched phones.** The Android host reports the status bar, display
-  cutout and navigation bar insets to the app, which pads the header and footer so the
-  title stays clear of a camera notch (and the buttons stay above the gesture bar).
+  cutout and navigation bar insets (top, bottom, and left/right side cutouts in
+  landscape) to the app, which pads content and overlays so titles stay clear of camera
+  notches and buttons stay above gesture bars.
 - **Survives rotation and process death.** The game is serialised to JSON for Android's
-  instance-state snapshot and restored on open; the local profile (leaderboard, score
-  name, round-length prefs) is stored separately and survives app restarts.
+  instance-state snapshot and restored on open; rotation reflows the current screen
+  without losing the round, and the local profile (leaderboard, score name, round-length
+  prefs) is stored separately and survives app restarts.
 - **Auto-updater.** A small hint appears at the top when a newer GitHub release exists;
   the update downloads in the background and its **Install** button installs it:
   - **Linux:** the new `set-practice-linux-x86_64` is written over the running executable
@@ -319,10 +344,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.15.1",
-  "versionCode": 21,
-  "tag": "v0.15.1",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.15.1",
+  "version": "0.16.0",
+  "versionCode": 22,
+  "tag": "v0.16.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.16.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -517,7 +542,7 @@ is no WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (67 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (71 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
@@ -536,7 +561,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.15.1`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.16.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -572,7 +597,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 67 tests, all on the host, no Android tools or GPU needed
+blood test     # 71 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -584,8 +609,11 @@ moves. The UI tests (`core/ui_tests.blood`, `core/mode_tests.blood`,
 real `ui.Scene` with `ui.FakeShell` and `ui.OutlineText`: they lay out a phone-sized
 frame, tap cards and buttons by their
 presented coordinates, advances timers, plays a game to the end, restarts from the
-game-over panel, checks the grid fit and safe-area padding, checks the generated symbol
-SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
+game-over panel, checks the grid fit and safe-area padding (including 860×411 landscape
+layouts for game, home, options, setup, leaderboard, Find the third, game-over and
+multiplayer screens with top/bottom/left/right insets), checks the generated symbol
+SVGs, checks the update banner/install/dismiss flow, verifies that the update overlay
+does not move the board or footer, and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
 progressive-hint/correct flow, the round-length option screens and card/time limits, the
 Find-the-third top-10 prompt and saved time/score, solo Full game timed/card-limited
@@ -610,7 +638,17 @@ second change paints two rolling digit faces with
 edge fade and requests roll frames, and round-trips the snapshot (clearing runtime
 image/icon ids/updater state).
 `core/updater_tests.blood` covers release-tag parsing, version comparison and updater
-report transitions.
+report transitions. Time formatting tests cover the hundredths display (`M:SS.cc`) used
+for count-board finish times.
+
+Formal verification: the game does **not** use Blood's `verify` platform. Its tests are
+executable unit/property tests run by `blood test`, with model-style checks written by
+hand in `core/game_tests.blood` (exhaustive pair/completion properties and random play
+simulation) plus runtime `requires`/`ensures` contracts and `@budget` annotations. Blood
+0.0.28 does ship a pure `verify` package (model exploration/model checking, property
+testing with shrinking, simulation, and conformance/refinement drivers) that could be
+added as a test dependency later, but compiler-integrated proof verification is still
+open upstream (anomalyco/blood#11405; draft PR #12504).
 
 The Linux updater was also exercised manually end to end: a local test server advertised
 a newer release, the app downloaded the fake asset in the background, the banner appeared,
@@ -672,7 +710,8 @@ there has a few potholes worth knowing about.
   Android host must be vendored into the app (the `ui.android` README lists them), and
   there is no APK command in the toolchain; `scripts/build-apk.sh` fills that gap. The vendored
   host ignores safe-area insets upstream (issue #8440), so this repo patches
-  `native_activity.c` to dispatch them (event kind 200) and adds the updater bridge
+  `native_activity.c` to dispatch top/bottom insets (event kind 200) and left/right
+  landscape insets (event kind 203), and adds the updater bridge
   (event kind 201; see `app/android/HOST_PATCH.md`).
 - **cdylib export allowlist.** A JNI function defined only in the C host is hidden by
   Blood's exact ELF version script; the updater's `nativeStatus` goes through a tiny

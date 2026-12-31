@@ -245,17 +245,22 @@ test "time text pads seconds and rolls over minutes" {
     assert setui.time_text(65_000_000_000u64) == "1:05"
     assert setui.time_text(3_599_000_000_000u64) == "59:59"
     assert setui.time_text(3_600_000_000_000u64) == "60:00"
+    assert setui.time_text_precise(0u64) == "0:00.00"
+    assert setui.time_text_precise(7_890_000_000u64) == "0:07.89"
+    assert setui.time_text_precise(65_432_000_000u64) == "1:05.43"
+    assert setui.time_text_precise(59_999_999_999u64) == "0:59.99"
+    assert setui.time_text_precise(60_000_000_000u64) == "1:00.00"
 }
 
 test "grid fit keeps cards inside the area for every board size" {
     for n in 1..=21u64 {
         let g = setui.fit_grid(n, 379.0, 600.0)
-        assert g.cw >= 40.0 && g.ch > g.cw
+        assert g.cw >= 28.0 && g.ch > g.cw
         assert g.cols >= 3u64 && g.rows * g.cols >= n
         let grid_w = g.cols.to_f32() * g.cw + (g.cols - 1u64).to_f32() * g.gx
         let grid_h = g.rows.to_f32() * g.ch + (g.rows - 1u64).to_f32() * g.gy
         assert grid_w <= 379.0 + 0.01
-        assert grid_h <= 600.0 + 0.01 || g.cw == 40.0
+        assert grid_h <= 600.0 + 0.01 || g.cw == 28.0
     }
 }
 
@@ -339,7 +344,7 @@ test "update banner shows the hint, installs when ready and can be dismissed" {
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    let update = ui.key("root").child("main").child("update")
+    let update = ui.key("root").child("update_layer").child("update")
     let install = update.child("update_actions").child("install")
     let dismiss = update.child("update_actions").child("dismiss")
     let .Some((ix, iy)) = center_of(w, install) else { assert false; return }
@@ -358,6 +363,26 @@ test "update banner shows the hint, installs when ready and can be dismissed" {
     for idx in 0..st.game.board.len() { assert card_center(w, idx) is .Some(_) }
 }
 
+test "update toast overlays without moving the board or footer" {
+    let st = setui.State.new(8u64)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((cx0, cy0)) = card_center(w, 0u64) else { assert false; return }
+    let new_id = ui.key("root").child("main").child("footer").child("buttons").child("new")
+    let .Some((nx0, ny0)) = center_of(w, new_id) else { assert false; return }
+    setui.apply_update(mut st, setui.UPDATE_DOWNLOADING, std.bytes.of_str("v0.4.0"))
+    w.invalidate()
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let update = ui.key("root").child("update_layer").child("update")
+    assert center_of(w, update) is .Some(_)
+    let .Some((cx1, cy1)) = card_center(w, 0u64) else { assert false; return }
+    let .Some((nx1, ny1)) = center_of(w, new_id) else { assert false; return }
+    assert std.f32.abs(cx1 - cx0) < 0.01 && std.f32.abs(cy1 - cy0) < 0.01
+    assert std.f32.abs(nx1 - nx0) < 0.01 && std.f32.abs(ny1 - ny0) < 0.01
+}
+
 test "a downloading update has no install button, and a full board still fits with the banner" {
     let st = setui.State.new(8u64)
     setui.apply_update(mut st, setui.UPDATE_DOWNLOADING, std.bytes.of_str("v0.4.0"))
@@ -365,7 +390,7 @@ test "a downloading update has no install button, and a full board still fits wi
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    let update = ui.key("root").child("main").child("update")
+    let update = ui.key("root").child("update_layer").child("update")
     assert center_of(w, update) is .Some(_)
     assert center_of(w, update.child("update_actions").child("install")) is .None
     assert center_of(w, update.child("update_actions").child("dismiss")) is .Some(_)
@@ -543,7 +568,7 @@ test "manual update check shows checking, up to date and dismisses" {
     assert !st.update_dismissed
     assert setui.update_banner_visible(st)
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
-    let banner = ui.key("root").child("main").child("update")
+    let banner = ui.key("root").child("update_layer").child("update")
     let actions = banner.child("update_actions")
     assert center_of(w, banner) is .Some(_)
     assert center_of(w, actions.child("install")) is .None
@@ -565,7 +590,7 @@ test "manual update check shows checking, up to date and dismisses" {
     w2.prefer(.Instant)
     let sh2 = ui.FakeShell {}
     let _ = w2.step_with(st2, mut sh2, ui.OutlineText {}, setui.draw)
-    let b2 = ui.key("root").child("main").child("update")
+    let b2 = ui.key("root").child("update_layer").child("update")
     assert center_of(w2, b2) is .Some(_)
     assert center_of(w2, b2.child("update_actions").child("install")) is .None
     // PollUpdate keeps ticking while checking/downloading and stops when final.
@@ -661,6 +686,167 @@ test "saving a score without editing keeps the saved ghost name" {
     let .Some((sx, sy)) = center_of(w, save) else { assert false; return }
     tap(mut w, mut st, sx, sy)
     assert st.score_saved && st.leaderboard.board(st.mode, st.score_kind, st.score_value).entries[0].name == "Alice"
+}
+
+test "landscape game fits the board, footer and safe areas at 860x411" {
+    let st = setui.State.new(314u64)
+    st.safe_top = 18.0
+    st.safe_bottom = 10.0
+    st.safe_left = 32.0
+    st.safe_right = 24.0
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let root = ui.key("root").child("main")
+    assert inside(w, root.child("top"), 860.0, 411.0)
+    assert inside(w, root.child("progress"), 860.0, 411.0)
+    assert inside(w, root.child("grid"), 860.0, 411.0)
+    let footer = root.child("footer")
+    assert inside(w, footer, 860.0, 411.0)
+    assert inside(w, footer.child("buttons").child("hint"), 860.0, 411.0)
+    assert inside(w, footer.child("buttons").child("new"), 860.0, 411.0)
+    let .Some(top_row) = w.slab.shown.find(root.child("top")) else { assert false; return }
+    assert w.slab.shown.presented[top_row].y >= 8.0 + 18.0 - 0.5
+    let .Some(f_row) = w.slab.shown.find(footer) else { assert false; return }
+    let fr = w.slab.shown.presented[f_row]
+    assert fr.y + fr.h <= 411.0 - (8.0 + 10.0) + 0.5
+    let grid = root.child("grid")
+    let .Some(g_row) = w.slab.shown.find(grid) else { assert false; return }
+    let gr = w.slab.shown.presented[g_row]
+    assert gr.x >= 16.0 + 32.0 - 0.5
+    assert gr.x + gr.w <= 860.0 - (16.0 + 24.0) + 0.5
+    for idx in 0..st.game.board.len() {
+        let found = inside(w, grid.index(0u64).child("c$idx"), 860.0, 411.0)
+            || inside(w, grid.index(1u64).child("c$idx"), 860.0, 411.0)
+            || inside(w, grid.index(2u64).child("c$idx"), 860.0, 411.0)
+            || inside(w, grid.index(3u64).child("c$idx"), 860.0, 411.0)
+            || inside(w, grid.index(4u64).child("c$idx"), 860.0, 411.0)
+            || inside(w, grid.index(5u64).child("c$idx"), 860.0, 411.0)
+        assert found
+    }
+    // Tapping still plays a set in landscape.
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    for idx in [i, j, k] {
+        let .Some((x, y)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, x, y)
+    }
+    assert st.game.sets == 2u64
+    assert st.game.selected.is_empty()
+}
+
+test "landscape screens keep their primary controls inside 860x411" {
+    let sh = ui.FakeShell {}
+    // Home: both columns and the actions fit.
+    let home_st = setui.demo_state(1u64, "home")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(home_st, mut sh, ui.OutlineText {}, setui.draw)
+    let home = ui.key("root").child("main").child("home")
+    assert inside(w, home, 860.0, 411.0)
+    let left = home.child("home_body").child("home_left")
+    assert inside(w, left.child("home_actions").child("leaderboard"), 860.0, 411.0)
+    assert inside(w, left.child("home_actions").child("check_update"), 860.0, 411.0)
+    assert inside(w, left.child("version"), 860.0, 411.0)
+    let right = home.child("home_body").child("home_right")
+    assert inside(w, right.child("modes").child("mode_full"), 860.0, 411.0)
+    assert inside(w, right.child("modes").child("mode_third"), 860.0, 411.0)
+    assert inside(w, right.child("modes").child("mode_multi"), 860.0, 411.0)
+    // Options.
+    let opts_st = setui.demo_state(2u64, "options")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(opts_st, mut sh, ui.OutlineText {}, setui.draw)
+    let opts = ui.key("root").child("main").child("options")
+    assert inside(w, opts.child("header").child("scores"), 860.0, 411.0)
+    assert inside(w, opts.child("start"), 860.0, 411.0)
+    // Setup.
+    let setup_st = setui.demo_state(3u64, "setup")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(setup_st, mut sh, ui.OutlineText {}, setui.draw)
+    let setup = ui.key("root").child("main").child("setup")
+    let body = setup.child("setup_body")
+    assert inside(w, body.child("setup_left").child("add_player"), 860.0, 411.0)
+    assert inside(w, body.child("setup_right").child("start"), 860.0, 411.0)
+    let row0 = body.child("setup_left").child("player_list").child("row_${setup_st.players[0].id}")
+    assert inside(w, row0.child("name"), 860.0, 411.0)
+    // Leaderboard: format column and first entry.
+    let lb_st = setui.demo_state(4u64, "leaderboard")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(lb_st, mut sh, ui.OutlineText {}, setui.draw)
+    let lb = ui.key("root").child("main").child("leaderboard")
+    assert inside(w, lb.child("header").child("back"), 860.0, 411.0)
+    let lb_body = lb.child("lb_body")
+    assert inside(w, lb_body.child("format_panel").child("format").child("mode_row").child("mode_full"), 860.0, 411.0)
+    assert inside(w, lb_body.child("list").child("entry_0"), 860.0, 411.0)
+    // Find-the-third: given pair and options all fit.
+    let third_st = setui.demo_state(5u64, "third")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(third_st, mut sh, ui.OutlineText {}, setui.draw)
+    let third = ui.key("root").child("main").child("third")
+    assert inside(w, third, 860.0, 411.0)
+    assert inside(w, third.child("given"), 860.0, 411.0)
+    let .Some((ox, oy)) = option_center(w, 0u64) else { assert false; return }
+    assert ox > 0.0 && ox < 860.0 && oy > 0.0 && oy < 411.0
+    // Solo game-over and third game-over actions stay on screen and tappable.
+    let over_st = setui.demo_state(6u64, "over")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(over_st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    let over_right = panel.child("over_body").child("over_right")
+    assert inside(w, over_right.child("actions").child("again"), 860.0, 411.0)
+    assert inside(w, over_right.child("actions").child("home"), 860.0, 411.0)
+    assert inside(w, over_right.child("actions").child("scores"), 860.0, 411.0)
+    assert inside(w, panel.child("over_body").child("over_left").child("stats"), 860.0, 411.0)
+    let over3_st = setui.demo_state(7u64, "third_over")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(over3_st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    assert inside(w, panel.child("over_body").child("over_right").child("actions").child("home"), 860.0, 411.0)
+    assert inside(w, panel.child("over_body").child("over_left").child("score_box"), 860.0, 411.0)
+    // Multiplayer standings and detail actions.
+    let multi_st = setui.demo_state(8u64, "multi_over")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(multi_st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    let result = panel.child("result_body")
+    let actions = result.child("result_left").child("actions")
+    assert inside(w, panel, 860.0, 411.0)
+    assert inside(w, actions.child("again"), 860.0, 411.0)
+    assert inside(w, actions.child("home"), 860.0, 411.0)
+    assert inside(w, result.child("standings").child("p0"), 860.0, 411.0)
+    let detail_st = setui.demo_state(9u64, "multi_detail")
+    let w = ui.Scene.open<setui.Msg>(256u64, 860.0, 411.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(detail_st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    let detail = panel.child("detail_body")
+    let dleft = detail.child("detail_left")
+    assert inside(w, dleft.child("detail_top").child("back"), 860.0, 411.0)
+    assert inside(w, dleft.child("actions").child("again"), 860.0, 411.0)
+    assert inside(w, dleft.child("actions").child("home"), 860.0, 411.0)
+    assert inside(w, detail.child("detail_right").child("sets").child("s0"), 860.0, 411.0)
+}
+
+test "count-board game-over shows hundredths without wrapping in portrait" {
+    let st = setui.demo_state(45u64, "over")
+    assert setui.limit_kind(st) == setui.LIMIT_CARDS
+    assert setui.time_text_precise(st.elapsed_ns) == "2:41.00"
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let time_v = ui.key("root").child("over").child("panel").child("stats").child("time").child("v")
+    let .Some(row) = w.slab.shown.find(time_v) else { assert false; return }
+    let r = w.slab.shown.presented[row]
+    assert r.w > 0.0 && r.h > 0.0 && r.h < 30.0
+    assert inside(w, time_v, 411.0, 860.0)
 }
 
 test "IME bridge score-name updates apply to finished solo games in both modes" {

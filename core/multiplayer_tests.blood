@@ -345,7 +345,7 @@ test "multiplayer results capture found sets and open a player breakdown" {
     st.game.phase = setgame.Phase.Finished
     st.end_reason = setui.END_DECK
     st.elapsed_ns = 65_000_000_000u64
-    assert setui.multiplayer_summary(st) == "1:05 · 1 set · 1 miss · 0 hints"
+    assert setui.multiplayer_summary(st) == "1:05.00 · 1 set · 1 miss · 0 hints"
     w.invalidate()
     let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     let panel_id = ui.key("root").child("over").child("panel")

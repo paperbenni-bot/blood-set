@@ -2,7 +2,6 @@
 namespace setui
 
 const GAME_CHROME_H: f32 = 179.0
-pub const BANNER_EXTRA: f32 = 48.0
 const CLOCK_ROW_H: f32 = 22.0
 const CLOCK_COL_W: f32 = 11.0
 const CLOCK_SIZE: f32 = 16.5
@@ -290,10 +289,11 @@ fn card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
 fn board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
     let n = s.game.board.len()
     if n == 0u64 { return }
-    let aw = vp.w - 32.0
-    let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
-    let multi_extra = if s.mode == MODE_MULTI { 44.0 } else { 0.0 }
-    let ah = vp.h - GAME_CHROME_H - banner_extra - multi_extra - s.safe_top - s.safe_bottom
+    let land = landscape(vp)
+    let aw = vp.w - 32.0 - s.safe_left - s.safe_right
+    let multi_extra = if s.mode == MODE_MULTI { if land { 42.0 } else { 44.0 } } else { 0.0 }
+    let chrome = if land { 132.0 } else { GAME_CHROME_H }
+    let ah = vp.h - chrome - multi_extra - s.safe_top - s.safe_bottom
     let g = fit_grid(n, aw, ah)
     let grid_st = motion_in_style(mut v, s)
     v.col("grid", ui.Box {
@@ -376,31 +376,63 @@ fn option_card(mut v: ui.View<Msg>, s: State, idx: u64, cw: f32, ch: f32) {
 }
 
 fn third_board(mut v: ui.View<Msg>, s: State, vp: ui.Size) {
-    let given_w = 86.0
+    let land = landscape(vp)
+    let given_w = if land { 82.0 } else { 86.0 }
     let given_h = given_w / CARD_ASPECT
     let n = s.options.len()
-    let aw = vp.w - 32.0
-    let banner_extra = if update_banner_visible(s) { BANNER_EXTRA } else { 0.0 }
-    let ah = vp.h - GAME_CHROME_H - 166.0 - banner_extra - s.safe_top - s.safe_bottom
+    let safe_w = s.safe_left + s.safe_right
+    let aw = if land { vp.w - 32.0 - safe_w - 210.0 - 24.0 } else { vp.w - 32.0 - safe_w }
+    let ah = if land {
+        vp.h - 132.0 - s.safe_top - s.safe_bottom
+    } else {
+        vp.h - GAME_CHROME_H - 166.0 - s.safe_top - s.safe_bottom
+    }
     let g = fit_grid(n, aw, ah)
     let third_st = motion_in_style(mut v, s)
-    v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, style: third_st }) { mut v =>
-        v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
-            v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 12.0, align: .Center }) { mut v =>
-                given_card(mut v, s, "a", s.pair_a, given_w, given_h)
-                given_card(mut v, s, "b", s.pair_b, given_w, given_h)
+    if land {
+        v.row("third", ui.Box {
+            w: .Fill, h: .Fill, gap: 24.0, align: .Center, justify: .Center, style: third_st
+        }) { mut v =>
+            v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
+                v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 10.0, align: .Center }) { mut v =>
+                    given_card(mut v, s, "a", s.pair_a, given_w, given_h)
+                    given_card(mut v, s, "b", s.pair_b, given_w, given_h)
+                }
+            }
+            v.col("options", ui.Box { w: .Hug, h: .Hug, gap: g.gy, align: .Center, justify: .Center }) { mut v =>
+                for r in 0..g.rows {
+                    let first = r * g.cols
+                    if first >= n { break }
+                    let in_row = std.num.min<u64>(g.cols, n - first)
+                    v.row_ix(r, ui.Box {
+                        w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
+                    }) { mut v =>
+                        for c in 0..in_row {
+                            option_card(mut v, s, first + c, g.cw, g.ch)
+                        }
+                    }
+                }
             }
         }
-        v.col("options", ui.Box { w: .Fill, h: .Hug, gap: g.gy, align: .Center, justify: .Center }) { mut v =>
-            for r in 0..g.rows {
-                let first = r * g.cols
-                if first >= n { break }
-                let in_row = std.num.min<u64>(g.cols, n - first)
-                v.row_ix(r, ui.Box {
-                    w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
-                }) { mut v =>
-                    for c in 0..in_row {
-                        option_card(mut v, s, first + c, g.cw, g.ch)
+    } else {
+        v.col("third", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, style: third_st }) { mut v =>
+            v.col("given", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
+                v.row("pair", ui.Box { w: .Hug, h: .Fixed(given_h), gap: 12.0, align: .Center }) { mut v =>
+                    given_card(mut v, s, "a", s.pair_a, given_w, given_h)
+                    given_card(mut v, s, "b", s.pair_b, given_w, given_h)
+                }
+            }
+            v.col("options", ui.Box { w: .Fill, h: .Hug, gap: g.gy, align: .Center, justify: .Center }) { mut v =>
+                for r in 0..g.rows {
+                    let first = r * g.cols
+                    if first >= n { break }
+                    let in_row = std.num.min<u64>(g.cols, n - first)
+                    v.row_ix(r, ui.Box {
+                        w: .Hug, h: .Fixed(g.ch), gap: g.gx, align: .Center, justify: .Center
+                    }) { mut v =>
+                        for c in 0..in_row {
+                            option_card(mut v, s, first + c, g.cw, g.ch)
+                        }
                     }
                 }
             }
@@ -445,23 +477,53 @@ fn footer(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
         transition: .Curve(motion.POP.enter)
     })
     let footer_st = motion_in_style(mut v, s)
-    v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: footer_st }) { mut v =>
-        v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
-        v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
-            v.row("hint", ui.Box {
-                w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, gap: 7.0,
-                pad: ui.Insets.xy(0.0, 0.0)
-            }) { mut v =>
-                v.on_click(Msg.Hint)
-                v.image("icon", ui.Size { w: 17.0, h: 17.0 }, s.icon_image(ICON_LIGHTBULB))
-                v.text("l", "Hint", hint_label)
+    if landscape(v.vp()) {
+        let status_land = v.style(ui.Style {
+            fade_enter: true
+            enter_dy: 5.0
+            animate: true
+            transition: .Curve(motion.SETTLE.enter)
+            font: font(13.0, ui.FACE_SEMIBOLD)
+            color: .Some(status_color(s, quiet))
+        })
+        v.row("footer", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 10.0, align: .Center, style: footer_st }) { mut v =>
+            v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_land)
+            v.row("buttons", ui.Box { w: .Fixed(320.0), h: .Fill, gap: 10.0 }) { mut v =>
+                v.row("hint", ui.Box {
+                    w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, gap: 7.0
+                }) { mut v =>
+                    v.on_click(Msg.Hint)
+                    v.image("icon", ui.Size { w: 16.0, h: 16.0 }, s.icon_image(ICON_LIGHTBULB))
+                    v.text("l", "Hint", hint_label)
+                }
+                v.row("new", ui.Box {
+                    w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
+                }) { mut v =>
+                    v.on_click(Msg.AskNewGame)
+                    v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_ROTATE_CCW))
+                    v.text("l", "New Game", new_label)
+                }
             }
-            v.row("new", ui.Box {
-                w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
-            }) { mut v =>
-                v.on_click(Msg.AskNewGame)
-                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
-                v.text("l", "New Game", new_label)
+        }
+    } else {
+        v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: footer_st }) { mut v =>
+            v.text_box("s${status_token(s)}", status_text(s), .Fill, .Hug, status_style)
+            v.row("buttons", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+                v.row("hint", ui.Box {
+                    w: .Fill, h: .Fill, style: hint_box, align: .Center, justify: .Center, gap: 7.0,
+                    pad: ui.Insets.xy(0.0, 0.0)
+                }) { mut v =>
+                    v.on_click(Msg.Hint)
+                    v.image("icon", ui.Size { w: 17.0, h: 17.0 }, s.icon_image(ICON_LIGHTBULB))
+                    v.text("l", "Hint", hint_label)
+                }
+                v.row("new", ui.Box {
+                    w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
+                }) { mut v =>
+                    v.on_click(Msg.AskNewGame)
+                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                    v.text("l", "New Game", new_label)
+                }
             }
         }
     }
@@ -484,20 +546,19 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.screen == SCREEN_SETUP || s.screen == SCREEN_OPTIONS || s.screen == SCREEN_LEADERBOARD {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back)
         }
+        let land = landscape(vp)
+        let main_pad_y = if land { 8.0 } else { 12.0 }
         v.col("main", ui.Box {
             w: .Fill
             h: .Fill
-            gap: 10.0
+            gap: if land { 8.0 } else { 10.0 }
             pad: ui.Insets {
-                left: 16.0
-                top: 12.0 + s.safe_top
-                right: 16.0
-                bottom: 12.0 + s.safe_bottom
+                left: 16.0 + s.safe_left
+                top: main_pad_y + s.safe_top
+                right: 16.0 + s.safe_right
+                bottom: main_pad_y + s.safe_bottom
             }
         }) { mut v =>
-            if update_banner_visible(s) {
-                update_banner(mut v, s, quiet)
-            }
             if s.screen == SCREEN_HOME {
                 home(mut v, s, ink, quiet)
             } else if s.screen == SCREEN_SETUP {
@@ -518,6 +579,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     board(mut v, s, vp)
                 }
                 footer(mut v, s, ink, quiet)
+            }
+        }
+        if update_banner_visible(s) {
+            v.col("update_layer", ui.Box {
+                w: .Fill, h: .Fill, align: .Center, justify: .Start,
+                pad: ui.Insets {
+                    left: 16.0 + s.safe_left, top: 10.0 + s.safe_top,
+                    right: 16.0 + s.safe_right, bottom: 0.0
+                }
+            }) { mut v =>
+                update_banner(mut v, s, quiet)
             }
         }
         if s.screen == SCREEN_GAME && s.game.phase == setgame.Phase.Playing {

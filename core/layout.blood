@@ -5,6 +5,9 @@ pub const CARD_ASPECT: f32 = 0.68
 /// Upper bound on the card count so the grid never divides by zero or overflows.
 const MAX_CARDS: u64 = 24u64
 
+/// Wide layouts (landscape phones/tablets and resized desktop windows).
+pub fn landscape(vp: ui.Size) -> bool { vp.w > vp.h }
+
 @derive(Copy)
 pub struct Grid {
     cols: u64
@@ -34,7 +37,7 @@ pub fn fit_grid(n: u64, aw: f32, ah: f32) -> Grid {
     if best.cw > cap {
         best = Grid { cw: cap, ch: cap / CARD_ASPECT, ..best }
     }
-    if best.cw < 40.0 { best = Grid { cw: 40.0, ch: 40.0 / CARD_ASPECT, ..best } }
+    if best.cw < 28.0 { best = Grid { cw: 28.0, ch: 28.0 / CARD_ASPECT, ..best } }
     best
 }
 
@@ -47,6 +50,17 @@ pub fn time_text(ns: u64) -> str {
     let m = secs / 60u64
     let s = secs % 60u64
     "$m:${pad2(s)}"
+}
+
+/// Race time with hundredths of a second (`M:SS.cc`), used where finish time is the
+/// score so quick runs with the same whole second stay distinguishable.
+pub fn time_text_precise(ns: u64) -> str {
+    let centis = ns / 10_000_000u64
+    let total_secs = centis / 100u64
+    let cs = centis % 100u64
+    let m = total_secs / 60u64
+    let s = total_secs % 60u64
+    "$m:${pad2(s)}.${pad2(cs)}"
 }
 
 /// Four clock digits MM:SS (clamped to 99:59 so the rolling display stays fixed-width).
@@ -262,7 +276,12 @@ pub fn multi_found_total(s: State) -> u64 {
 }
 
 pub fn multiplayer_summary(s: State) -> str {
-    "${time_text(s.elapsed_ns)} · ${found_text(multi_found_total(s))} · ${misses_text(s.game.mistakes)} · ${hints_text(s.game.hints)}"
+    let elapsed = if limit_kind(s) == LIMIT_CARDS {
+        time_text_precise(s.elapsed_ns)
+    } else {
+        time_text(s.elapsed_ns)
+    }
+    "${elapsed} · ${found_text(multi_found_total(s))} · ${misses_text(s.game.mistakes)} · ${hints_text(s.game.hints)}"
 }
 
 pub fn player_result_meta(p: Player) -> str {
