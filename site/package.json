@@ -1,0 +1,15 @@
+{
+  "name": "blood-set-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/sync-assets.mjs",
+    "dev": "vitepress dev",
+    "prebuild": "node scripts/sync-assets.mjs",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

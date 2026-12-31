@@ -162,13 +162,26 @@ jobs:
 
       - uses: actions/configure-pages@v6
 
-      - name: Build static site
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install site dependencies
+        run: npm ci --prefix site
+
+      - name: Build VitePress site
         run: ./scripts/build-site.sh
 
       - name: Smoke-test site metadata
         run: |
           python3 -m json.tool dist/site/version.json >/dev/null
           test -s dist/site/index.html
+          test -s dist/site/how-to-play.html
+          test -f dist/site/screenshots/third.png
+          test -f dist/site/logo.svg
+          grep -q 'set-practice.apk' dist/site/index.html
           ! grep -q '{{' dist/site/index.html
           test -f dist/site/version.json
 

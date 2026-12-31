@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Builds the static GitHub Pages site into dist/site/:
-#   index.html   download links for the latest Android/Linux release
-#   version.json machine-readable version + asset URLs (for scripts/clients)
+# Builds the VitePress site into dist/site/:
+#   index.html, how-to-play.html, assets/, screenshots/   static site for GitHub Pages
+#   version.json                                          machine-readable version + asset URLs
 #
-# The version comes from app/AndroidManifest.xml, so it moves with each release.
+# Needs Node.js/npm and site dependencies (`npm ci --prefix site`). The version comes
+# from app/AndroidManifest.xml, so it moves with each release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,10 +13,23 @@ version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$manifest" | head
 code=$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' "$manifest" | head -1)
 [ -n "$version" ] && [ -n "$code" ] || { echo "could not read version from $manifest" >&2; exit 1; }
 
+if [ ! -x site/node_modules/.bin/vitepress ]; then
+  echo "site dependencies are missing; run: npm ci --prefix site" >&2
+  exit 1
+fi
+
 repo="https://github.com/paperbenni-bot/blood-set"
+export VITE_APP_VERSION="$version"
+export VITE_VERSION_CODE="$code"
+# GitHub Pages serves this project at /blood-set/; override for root-relative local builds.
+export SITE_BASE="${SITE_BASE:-/blood-set/}"
+
+npm --prefix site run build
+
 rm -rf dist/site
 mkdir -p dist/site
-sed -e "s/{{VERSION}}/$version/g" -e "s/{{VERSION_CODE}}/$code/g" site/index.html > dist/site/index.html
+cp -R site/.vitepress/dist/. dist/site/
+
 cat > dist/site/version.json <<JSON
 {
   "version": "$version",
@@ -29,5 +43,5 @@ cat > dist/site/version.json <<JSON
   }
 }
 JSON
-chmod 644 dist/site/index.html dist/site/version.json
+chmod 644 dist/site/version.json
 ls -la dist/site

@@ -14,7 +14,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
 > Status: v0.13.0. The game rules and UI are covered by 57 host tests (`blood test`), CI
-> builds and publishes the Android APK and Linux binary, and deploys the static website. The
+> builds and publishes the Android APK and Linux binary, and deploys the VitePress website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
 > exercised on a phone here. The Linux updater is tested end to end under Xvfb.
@@ -242,7 +242,8 @@ layout and drawing code that ships in the Android APK. The states are produced b
   - **Android:** the signed `set-practice.apk` is downloaded into the app cache and handed
     to `PackageInstaller`; first use asks for Android's "install unknown apps" permission
     and then shows the system install dialog.
-  - The static website is just download links and `version.json`; there is no browser game.
+  - The website is a VitePress download and docs site with screenshots, release links and
+    `version.json`; there is still no browser game.
 
 ## Install
 
@@ -340,7 +341,12 @@ core/                    set_core — pure Blood, no FFI, host-testable
 tools/masks/             build-time generator: set symbols -> pkg/svg -> base64 masks
 tools/icons/             build-time generator: Lucide icons -> pkg/svg -> base64 masks
 third_party/lucide/      Lucide ISC License text
-site/index.html          static download page (no JavaScript) deployed to GitHub Pages
+site/                    VitePress website deployed to GitHub Pages
+  index.md               landing page (custom HomeLayout with hero, modes, gallery, downloads)
+  how-to-play.md         rules, modes, hints, penalties, leaderboards and platform notes
+  .vitepress/            VitePress config and custom theme (components, CSS, screenshot data)
+  scripts/sync-assets.mjs  copies the README screenshots into public/screenshots before build
+  package.json/lock      VitePress 1.6.4 pinned with npm lockfile
 app/                     set_android — the Android NativeActivity package
   main.blood             AndroidApp.h exports, updater hooks, IME text/selection sync, profile load/save
   package.blood          ffi link: Blood ui deps + the C23 host sources
@@ -353,7 +359,7 @@ linux/                   set_linux — native desktop window + background auto-u
   main.blood             window loop, 500 ms tick, background updater worker, install/restart, profile load/save
   updater.blood          GitHub release check, manual-check requests, download, replace, respawn
 scripts/build-apk.sh     Blood cdylib + javac/d8 -> aapt2 -> zipalign -> apksigner
-scripts/build-site.sh    manifest version -> dist/site/{index.html,version.json}
+scripts/build-site.sh    manifest version + VitePress build -> dist/site/{...,version.json}
 scripts/gen-symbol-masks.sh   regenerate core/symbol_masks.blood (needs pkg/svg)
 scripts/gen-icon-masks.sh     regenerate core/icon_masks.blood (needs pkg/svg)
 scripts/linux-clang      BLOOD_CC wrapper that enables the wgpu-native renderer
@@ -451,16 +457,28 @@ run time.
 
 ## Website build
 
-No toolchain is needed beyond bash/sed (and Python for the optional JSON check):
+The site is generated with [VitePress](https://vitepress.dev) 1.6 from `site/`. It needs
+Node.js 22+ and npm:
 
 ```sh
-./scripts/build-site.sh
-# -> dist/site/{index.html,version.json}
+npm ci --prefix site
+./scripts/build-site.sh              # production build at base /blood-set/ plus version.json
+SITE_BASE=/ ./scripts/build-site.sh  # root-relative build for the local server below
 python3 -m http.server --directory dist/site 8000
 ```
 
-`--headless-render` screenshots and native Linux previews are covered above; there is no
-WebAssembly build target in the workspace anymore.
+`scripts/build-site.sh` reads `versionName`/`versionCode` from `app/AndroidManifest.xml`,
+exports them to VitePress, runs `npm --prefix site run build` (whose `prebuild` step copies
+the README screenshots into `site/public/screenshots/`), copies `.vitepress/dist/` to
+`dist/site/`, and writes `version.json`. The production site uses the `/blood-set/` base
+for GitHub Pages; set `SITE_BASE=/` for a root-relative local build. For live editing run
+`npm --prefix site run dev`.
+
+The site has a custom landing page (hero with live app screenshots, mode cards, a filterable
+screenshot gallery with lightbox covering all README screenshots, details, Android/Linux
+download cards) and a VitePress `How to play` page. The game itself remains Android/Linux
+only; `--headless-render` screenshots and native Linux previews are covered above and there
+is no WebAssembly build target in the workspace anymore.
 
 ## CI and releases
 
@@ -475,10 +493,11 @@ WebAssembly build target in the workspace anymore.
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
   `set-practice-linux-x86_64`; checks it has no `libwgpu_native.so` dependency and
   smoke-tests it with an offscreen render; uploads the `set-practice-linux` artifact.
-- **`site` job:** runs `scripts/build-site.sh`, checks `version.json` parses and
-  `index.html` has no unresolved placeholders, and on `main` uploads `dist/site` as the
-  GitHub Pages artifact.
-- **`deploy-pages` job:** on pushes to `main`, deploys that static site to GitHub Pages
+- **`site` job:** installs Node 22 and runs `npm ci --prefix site`, builds the VitePress
+  site with `scripts/build-site.sh`, checks `version.json` parses, `index.html`,
+  `how-to-play.html`, `logo.svg` and a screenshot exist, and on `main` uploads `dist/site`
+  as the GitHub Pages artifact.
+- **`deploy-pages` job:** on pushes to `main`, deploys that site to GitHub Pages
   (`https://paperbenni-bot.github.io/blood-set/`; Pages uses the workflow build type).
 - **`publish` job:** on pushes to `main` or `v*` tags it attaches both native artifacts to
   a release.
@@ -666,8 +685,9 @@ The game and app code in this repository are MIT licensed (see `LICENSE`).
 [anomalyco/blood](https://github.com/anomalyco/blood) under the MIT licence (see
 `app/android/BLOOD-LICENSE`); `app/android/host/native_activity.c`
 carries small local patches for safe-area insets and the auto-updater bridge (documented in
-`app/android/HOST_PATCH.md`). The static site (`site/`) and the Android Java host shims
-(`app/android/java/`) are original code in this repo under the same MIT licence.
+`app/android/HOST_PATCH.md`). The website source under `site/` (built with VitePress, MIT)
+and the Android Java host shims (`app/android/java/`) are original code in this repo under
+the same MIT licence.
 The vendored icon geometry in `tools/icons/` and the generated `core/icon_masks.blood`
 are from [Lucide](https://lucide.dev) under the ISC License (see `third_party/lucide/LICENSE`).
 The app is built with Blood's `ui`, `ui.tokens`, `ui.android`, `motion`, `svg` (build-time

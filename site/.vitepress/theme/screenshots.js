@@ -1,0 +1,130 @@
+export const categories = [
+  { id: 'all', label: 'All' },
+  { id: 'menus', label: 'Home & menus' },
+  { id: 'full', label: 'Full game' },
+  { id: 'third', label: 'Find the third' },
+  { id: 'multi', label: 'Multiplayer' }
+]
+
+export const screenshots = [
+  {
+    id: 'home',
+    file: 'home.png',
+    title: 'Home',
+    category: 'menus',
+    alt: 'Home menu with Full game, Find the third, Multiplayer, Leaderboard, Check for updates and tappable Version link',
+    caption: 'Three modes and reachable controls on one home screen.'
+  },
+  {
+    id: 'options',
+    file: 'options.png',
+    title: 'Round length',
+    category: 'menus',
+    alt: 'Game options: choose a time limit or card/puzzle count before starting',
+    caption: '2, 5 or 10 minutes, or a fixed count.'
+  },
+  {
+    id: 'leaderboard',
+    file: 'leaderboard.png',
+    title: 'Leaderboard',
+    category: 'menus',
+    alt: 'Saved Find-the-third top 10 leaderboard showing times, misses and hints',
+    caption: 'Per-format top 10s, saved on this device.'
+  },
+  {
+    id: 'update',
+    file: 'update.png',
+    title: 'Updates',
+    category: 'menus',
+    alt: 'Update banner at the top with an Install button',
+    caption: 'Optional GitHub release updates in the app.'
+  },
+  {
+    id: 'game',
+    file: 'game.png',
+    title: 'Full game',
+    category: 'full',
+    alt: 'Full game: compact stats bar with separators, deck board',
+    caption: 'The full 81-card deck with a compact stats bar.'
+  },
+  {
+    id: 'hint',
+    file: 'hint.png',
+    title: 'Progressive hint',
+    category: 'full',
+    alt: 'First hint in Full game: one card outlined in blue',
+    caption: 'One card outlined per hint; the third shows the set.'
+  },
+  {
+    id: 'picked',
+    file: 'picked.png',
+    title: 'Picked cards',
+    category: 'full',
+    alt: 'Two cards picked, outlined in gold',
+    caption: 'Pick two cards, then choose a third.'
+  },
+  {
+    id: 'invalid',
+    file: 'invalid.png',
+    title: 'Wrong triple',
+    category: 'full',
+    alt: 'A wrong triple turns red',
+    caption: 'A wrong triple flashes red and clears.'
+  },
+  {
+    id: 'confirm',
+    file: 'confirm.png',
+    title: 'New Game guard',
+    category: 'full',
+    alt: 'New Game confirmation popup',
+    caption: 'A guard before starting a new round.'
+  },
+  {
+    id: 'game-over',
+    file: 'game-over.png',
+    title: 'Game over',
+    category: 'full',
+    alt: 'Game over panel with the final stats',
+    caption: 'Final stats and a quick Play Again.'
+  },
+  {
+    id: 'third',
+    file: 'third.png',
+    title: 'Find the third',
+    category: 'third',
+    alt: 'Find the third: two given cards and six options',
+    caption: 'Two given cards; pick the one that completes the set.'
+  },
+  {
+    id: 'third-hint',
+    file: 'third-hint.png',
+    title: 'Hint in a race',
+    category: 'third',
+    alt: 'Find-the-third hint rules out one wrong option',
+    caption: 'Rules out one option and adds 3 seconds.'
+  },
+  {
+    id: 'third-over',
+    file: 'third-over.png',
+    title: 'Top 10 time',
+    category: 'third',
+    alt: 'Find-the-third round over: top 10 name prompt and Leaderboard button',
+    caption: 'Save your name when you reach the top 10.'
+  },
+  {
+    id: 'who',
+    file: 'who.png',
+    title: 'Who found it?',
+    category: 'multi',
+    alt: 'Full-screen player zones asking who found the set',
+    caption: 'Tap a name zone to claim the set.'
+  },
+  {
+    id: 'wrong',
+    file: 'wrong.png',
+    title: 'Wrong set',
+    category: 'multi',
+    alt: 'Wrong set animation before the who-picked-it zones open',
+    caption: 'Wrong triple, then pick who did it.'
+  }
+]
