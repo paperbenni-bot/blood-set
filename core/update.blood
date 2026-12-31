@@ -24,6 +24,7 @@ pub fn reset(mut s: State, seed: u64) {
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
+    s.score_name_edited = false
     s.solved = 0u64
     s.pending_award = SCORE_CLEAN
     s.last_award = SCORE_CLEAN
@@ -72,6 +73,7 @@ fn prepare_solo_score(mut s: State, reason: u64) {
     s.end_reason = reason
     let trimmed = std.text.trim(s.score_name)
     if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
+    s.score_name_edited = false
     s.score_kind = limit_kind(s)
     s.score_value = limit_value(s)
     let entry_score = if s.mode == MODE_FIND_THIRD && s.score_kind == LIMIT_CARDS {
@@ -497,6 +499,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 && s.game.phase == setgame.Phase.Finished && !s.score_saved
                 && value.len() <= MAX_PLAYER_NAME_BYTES {
                 s.score_name = value.clone()
+                s.score_name_edited = true
             }
         }
         .OpenPlayerResult(index) => {
@@ -531,6 +534,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.score_rank = rank
                     s.score_saved = true
                     s.score_name = "${name}"
+                    s.score_name_edited = false
                     s.profile_dirty = true
                 }
             }

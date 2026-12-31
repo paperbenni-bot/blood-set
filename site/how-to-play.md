@@ -37,7 +37,7 @@ Two cards of a set are shown, with six possible cards beneath them. Pick the one
 
 ### Multiplayer
 
-Pass-and-play for **2 to 6 players** on one shared table. Whoever spots a set taps the three cards, then taps their name on the full-screen attribution grid to claim it.
+Pass-and-play for **2 to 6 players** on one shared table. Whoever spots a set taps the three cards, then taps their name on the full-screen attribution grid to claim it. Player-name fields show a muted `Player 1`, `Player 2`… placeholder while untouched; type to replace it or keep it as the default name.
 
 - Hinted finds are devalued just like solo play.
 - A wrong triple triggers the same red mistake animation, then asks **“Who picked it?”** Tapping a name subtracts **1 point** from that player (scores can go negative).

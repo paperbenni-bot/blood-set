@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.15.0"
+pub const APP_VERSION: str = "0.15.1"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -197,6 +197,9 @@ pub struct State {
     pub leaderboard_kind: u64 = LIMIT_CARDS
     pub leaderboard_value: u64 = THIRD_PUZZLES_20
     pub score_name: str = "Player"
+    /// True once the current round's score-name field was edited; while false the saved
+    /// name (or "Your name") is only shown as a muted placeholder.
+    pub score_name_edited: bool = false
     /// Format and result of the finished solo round awaiting a score decision.
     pub score_kind: u64 = LIMIT_CARDS
     pub score_value: u64 = THIRD_PUZZLES_20
@@ -399,6 +402,32 @@ fn start_multi(mut s: State, seed: u64) {
     reset(mut s, seed)
 }
 
+/// Visual value for a setup player-name field: untouched default names stay empty so
+/// the default appears as a muted placeholder instead of real prefill.
+pub fn player_field_value(p: Player) -> str {
+    if p.name == "Player ${p.id}" { return "" }
+    "${p.name}"
+}
+
+/// Muted placeholder text for a setup player-name field.
+pub fn player_field_hint(p: Player) -> str {
+    "Player ${p.id}"
+}
+
+/// Visual value for the solo score-name field; empty until edited this round.
+pub fn score_field_value(s: State) -> str {
+    if s.score_name_edited { return "${s.score_name}" }
+    ""
+}
+
+/// Muted placeholder for the score-name field: the saved name, or "Your name" for the
+/// built-in default.
+pub fn score_field_hint(s: State) -> str {
+    let trimmed = std.text.trim(s.score_name)
+    if trimmed.len() > 0u64 && trimmed != "Player" { return "${trimmed}" }
+    "Your name"
+}
+
 /// Update the solo game-over score name from UTF-8 bytes (used by the Android IME bridge).
 pub fn set_score_name(mut s: State, bytes: [u8]) {
     let value = std.text.from_utf8_slice(bytes) ?? ""
@@ -406,6 +435,7 @@ pub fn set_score_name(mut s: State, bytes: [u8]) {
     if s.screen == SCREEN_GAME && s.mode != MODE_MULTI && s.game.phase == setgame.Phase.Finished
         && !s.score_saved {
         s.score_name = "${value}"
+        s.score_name_edited = true
     }
 }
 

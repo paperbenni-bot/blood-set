@@ -407,7 +407,6 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         border: .Some(rgba(0xFF_FFFF, 0.24))
         radius: 12.0
         font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD)
-        color: .Some(ink)
         pad: ui.Insets.xy(12.0, 10.0)
     })
     let save_label = v.style(text_style(font_center(14.0, ui.FACE_BOLD), col_primary_ink()))
@@ -487,8 +486,8 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                 v.row("score_box", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.field(
                         "name",
-                        "Your name",
-                        s.score_name,
+                        score_field_hint(s),
+                        score_field_value(s),
                         ui.FieldSpec { w: .Fill, h: .Fixed(44.0), style: field_style },
                         |move value| Msg.SetScoreName { value }
                     )

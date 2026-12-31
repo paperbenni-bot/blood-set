@@ -247,7 +247,6 @@ pub fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
         border: .Some(rgba(0xFF_FFFF, 0.22))
         radius: 12.0
         font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD)
-        color: .Some(ink)
         pad: ui.Insets.xy(12.0, 10.0)
     })
     let remove_box = v.style(ui.Style {
@@ -298,10 +297,11 @@ pub fn setup_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Colo
                 v.row("row_$pid", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 8.0, align: .Center }) { mut v =>
                     v.rect("dot", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: dot_st })
                     v.decorative()
+                    let p = s.players[i]
                     v.field(
                         "name",
-                        "Player ${i + 1} name",
-                        s.players[i].name,
+                        player_field_hint(p),
+                        player_field_value(p),
                         ui.FieldSpec { w: .Fill, h: .Fixed(42.0), style: field_style },
                         |move value| Msg.SetPlayerName { id: pid, value }
                     )

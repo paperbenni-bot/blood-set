@@ -14,7 +14,7 @@ stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.15.0. The game rules and UI are covered by 64 host tests (`blood test`), CI
+> Status: v0.15.1. The game rules and UI are covered by 67 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the VitePress website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -110,8 +110,9 @@ layout and drawing code that ships in the Android APK. The states are produced b
   boards use raw finish time, so ending the deck early with stranded cards is allowed and
   can win. A finished solo round enters its format's top 10 when a timed score is above
   zero or a count round has a positive finish time; the game-over panel then asks for a
-  name, prefilled with the last name you used and editable in the normal text field, then
-  saves it with **Save**. Saved whole-point timed boards from older versions are doubled
+  name. The last name you used (or “Your name”) appears as a muted placeholder in the
+  normal text field: type to replace it, or tap **Save** to keep the suggested name.
+  Saved whole-point timed boards from older versions are doubled
   to half-points on load, while old puzzle-count boards were cleared when their penalty
   rules changed; older boards without a mode load as Find-the-third boards. The
   leaderboard screen has mode tabs (Find the third / Full game) and format chips, and is
@@ -122,8 +123,10 @@ layout and drawing code that ships in the Android APK. The states are produced b
   extra Java), on Linux in `$XDG_CACHE_HOME/set-practice/profile.json` (usually
   `~/.cache/set-practice/profile.json`).
 - **Multiplayer (2–6 players, shared table).** Choosing Multiplayer opens a setup screen
-  first: edit each player's name in a real text field (with IME/caret/undo support),
-  add players (up to 6) or remove them (minimum 2). Add player sits directly below the
+  first: edit each player's name in a real text field (with IME/caret/undo support).
+  Untouched fields show a muted “Player 1”, “Player 2”… placeholder that vanishes as soon
+  as you type, and an untouched player keeps that default name when the round starts.
+  Add players (up to 6) or remove them (minimum 2). Add player sits directly below the
   player list, while Start game stays pinned at the bottom of the screen. Start game opens
   the full 81-card board; a compact strip under the stats shows each player's colour dot,
   name and score (in points, including halves). There are no fixed turns: whoever spots a
@@ -156,7 +159,8 @@ layout and drawing code that ships in the Android APK. The states are produced b
   solo leaderboard name field (in Find the third and Full game) focuses the Blood field
   and opens the system keyboard through a small Java IME bridge (`ImeBridge.java`, a
   hidden real `EditText`/`InputConnection` attached to the activity decor). The bridge
-  starts each focus session seeded with the field's text and then owns the text while the
+  starts each focus session seeded with the field's displayed value (empty for a
+  placeholder, so typing never appends to ghost text) and then owns the text while the
   field stays focused, streaming the full UTF-8 text plus the UTF-16 selection
   (anchor/caret) as event 202; Blood applies the text and selection, and pushes caret
   changes from Blood taps/selection gestures back so typing in the middle, selection and
@@ -315,10 +319,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.15.0",
-  "versionCode": 20,
-  "tag": "v0.15.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.15.0",
+  "version": "0.15.1",
+  "versionCode": 21,
+  "tag": "v0.15.1",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.15.1",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -513,7 +517,7 @@ is no WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (64 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (67 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
@@ -532,7 +536,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.15.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.15.1`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -568,7 +572,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 64 tests, all on the host, no Android tools or GPU needed
+blood test     # 67 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -599,7 +603,8 @@ layout, negative scores, hint devaluation in attribution, a full game to the end
 per-player totals and Play Again resetting scores, ranked standings with shared tie
 placement, found-set history strips, the player breakdown drill-in and empty state,
 six-player results/detail fit, snapshot history round-trips, visible Home actions on every
-round-complete screen, IME name bytes), the manual
+round-complete screen, muted placeholder fields that start empty and replace cleanly on
+typing, saving a score with its suggested ghost name, IME name bytes), the manual
 update-check checking/up-to-date/failed states and poll timer, and verifies that a clock
 second change paints two rolling digit faces with
 edge fade and requests roll frames, and round-trips the snapshot (clearing runtime

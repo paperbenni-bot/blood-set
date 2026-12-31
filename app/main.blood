@@ -254,13 +254,13 @@ pub fn blood_android_event(
                     if player_name_field_id(pid) == focused {
                         found_kind = 1u64
                         found_pid = pid
-                        found_name = "${app.state.players[i].name}"
+                        found_name = setui.player_field_value(app.state.players[i])
                     }
                 }
             } else if app.state.screen == setui.SCREEN_GAME && app.state.mode != setui.MODE_MULTI
                 && app.state.game.phase == setgame.Phase.Finished && focused == score_name_field_id() {
                 found_kind = 2u64
-                found_name = "${app.state.score_name}"
+                found_name = setui.score_field_value(app.state)
             }
         }
         if found_kind != 0u64 {

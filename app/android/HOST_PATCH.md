@@ -61,8 +61,9 @@ checked in.
 
 `ImeBridge.java` attaches a 1×1 transparent `BridgeEditText` (an `EditText` subclass) to
 the activity decor on first focus. `show()` starts a new editing session: it seeds the
-field's UTF-8 text and end selection, requests focus, restarts input and opens the
-keyboard. Its `TextWatcher` and `onSelectionChanged` send the full text plus UTF-16
+field's displayed UTF-8 value (empty when Blood is showing a placeholder hint, so
+placeholders never become real prefill) and end selection, requests focus, restarts input
+and opens the keyboard. Its `TextWatcher` and `onSelectionChanged` send the full text plus UTF-16
 selection through `nativeEdit` when the snapshot actually changed (seeding/syncing
 guarded so programmatic updates do not echo); callbacks raised while native is inside
 `show`/`resume`/`select`/`hide` are posted to the next main-loop turn instead of calling
@@ -74,9 +75,9 @@ selection without echoing; `hide()` clears focus and hides the IME.
 
 `app/main.blood` tracks the focused field: player-name fields in setup and the solo
 leaderboard name field on the game-over panel in both Find the third and Full game. When
-a field gains focus, Blood seeds the hidden editor once and from then on treats it as the
-text owner while focused; a later tap only calls `resume()`, never re-seeding from
-Blood's copy or restarting the IME. `EV_IME_TEXT` updates the name
+a field gains focus, Blood seeds the hidden editor once with its displayed value (empty
+for placeholder-only text) and from then on treats it as the text owner while focused; a
+later tap only calls `resume()`, never re-seeding from Blood's copy or restarting the IME. `EV_IME_TEXT` updates the name
 (`setui.set_player_name` / `setui.set_score_name`) and queues the incoming selection;
 on the next frame Blood applies it with `ui.ios.EV_SELECT` (UTF-16 offsets against the
 newly laid out field) and records the editor's sorted selection bounds so its shown

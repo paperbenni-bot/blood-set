@@ -592,6 +592,77 @@ test "IME bridge player-name updates apply UTF-8 bytes" {
     assert st.players[1].name == "Player 2"
 }
 
+test "player and score name fields use muted placeholders instead of real prefill" {
+    let st = setui.State.new(41u64)
+    st.open_setup()
+    let p = st.players[0]
+    assert p.name == "Player 1"
+    assert setui.player_field_value(p) == ""
+    assert setui.player_field_hint(p) == "Player 1"
+    st.players[0].name = "Alice"
+    assert setui.player_field_value(st.players[0]) == "Alice"
+    st.score_name = "Zoë"
+    st.score_name_edited = false
+    assert setui.score_field_value(st) == ""
+    assert setui.score_field_hint(st) == "Zoë"
+    st.score_name_edited = true
+    assert setui.score_field_value(st) == "Zoë"
+    st.score_name = "Player"
+    st.score_name_edited = false
+    assert setui.score_field_hint(st) == "Your name"
+}
+
+test "typing into player or score fields replaces the placeholder without deleting" {
+    let st = setui.State.new(43u64)
+    st.open_setup()
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let field = ui.key("root").child("main").child("setup").child("player_list")
+        .child("row_${st.players[0].id}").child("name")
+    w.input_with(mut st, ui.Input.Focus { id: field }, setui.draw, setui.on)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let typed = w.edit_field_with(mut st, field, ui.FieldChange {
+        operation: .Type
+        text: "Al"
+        selection: ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+    }, setui.draw, setui.on)
+    assert typed && st.players[0].name == "Al"
+    // Score field: the saved name is only a ghost until edited this round.
+    let st2 = setui.demo_state(43u64, "third_over")
+    assert !st2.score_name_edited
+    st2.score_name = "Alice"
+    let w2 = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w2.prefer(.Instant)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(st2, mut sh2, ui.OutlineText {}, setui.draw)
+    let score = ui.key("root").child("over").child("panel").child("score_box").child("name")
+    w2.input_with(mut st2, ui.Input.Focus { id: score }, setui.draw, setui.on)
+    let _ = w2.step_with(st2, mut sh2, ui.OutlineText {}, setui.draw)
+    let typed2 = w2.edit_field_with(mut st2, score, ui.FieldChange {
+        operation: .Type
+        text: "Bo"
+        selection: ui.doc.Selection { anchor: 0u64, caret: 0u64 }
+    }, setui.draw, setui.on)
+    assert typed2 && st2.score_name == "Bo" && st2.score_name_edited
+}
+
+test "saving a score without editing keeps the saved ghost name" {
+    let st = setui.demo_state(44u64, "third_over")
+    assert st.score_qualifies && !st.score_saved
+    st.score_name = "Alice"
+    st.score_name_edited = false
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let save = ui.key("root").child("over").child("panel").child("score_box").child("save")
+    let .Some((sx, sy)) = center_of(w, save) else { assert false; return }
+    tap(mut w, mut st, sx, sy)
+    assert st.score_saved && st.leaderboard.board(st.mode, st.score_kind, st.score_value).entries[0].name == "Alice"
+}
+
 test "IME bridge score-name updates apply to finished solo games in both modes" {
     let st = setui.State.new(11u64)
     st.open_options(setui.MODE_FULL)

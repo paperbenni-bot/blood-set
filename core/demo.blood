@@ -139,6 +139,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
     if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" || name == "wrong" {
         let s = State.new(seed)
         s.open_setup()
+        if name == "setup" { return s }
         s.players[0].name = "Alice"
         s.players[1].name = "Bob"
         if name != "setup" {
