@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.14.1"
+pub const APP_VERSION: str = "0.15.0"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -117,6 +117,18 @@ pub enum Msg {
     SelectLeaderboardMode(u64)
     SetScoreName { value: str }
     SaveScore
+    OpenPlayerResult(u64)
+    ClosePlayerResult
+}
+
+/// One set attributed to a multiplayer player, kept for the results detail view.
+@derive(Copy, Eq, std.Json)
+pub struct FoundSet {
+    pub a: setgame.Card = setgame.Card.from_code(0u8)
+    pub b: setgame.Card = setgame.Card.from_code(0u8)
+    pub c: setgame.Card = setgame.Card.from_code(0u8)
+    /// Award in half-points: 2 clean, 1 one hint, 0 two or more hints.
+    pub award: u64 = SCORE_CLEAN
 }
 
 @derive(std.Json)
@@ -125,6 +137,10 @@ pub struct Player {
     pub name: str = ""
     /// Signed score in half-points: clean set +2, one-hint set +1, wrong triple -2.
     pub sets: i64 = 0i64
+    /// Sets attributed to this player in the current round, in find order.
+    pub found: Vec<FoundSet> = []
+    /// Wrong triples attributed to this player in the current round.
+    pub mistakes: u64 = 0u64
 }
 
 @derive(std.Json)
@@ -202,6 +218,10 @@ pub struct State {
     pub attribution_mistake: bool = false
     pub pending_flash: u64 = FLASH_SET
     pub last_finder: i64 = -1
+    /// Cards of the multiplayer set awaiting attribution (valid while `attribution_pending`).
+    pub pending_cards: Vec<setgame.Card> = []
+    /// Player index whose found sets are open on the multiplayer results screen, or -1.
+    pub result_player: i64 = -1i64
     /// Full-game progressive hint level: 0 off, 1 one card, 2 two cards, 3 all three.
     pub hint_stage: u64 = 0u64
     /// Find-the-third puzzle: two given cards, the completion and shuffled options.

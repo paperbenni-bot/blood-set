@@ -14,7 +14,7 @@ stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.14.1. The game rules and UI are covered by 59 host tests (`blood test`), CI
+> Status: v0.15.0. The game rules and UI are covered by 64 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the VitePress website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -50,9 +50,14 @@ stuck.
   &nbsp;
   <img src="screenshots/confirm.png" width="23%" alt="New Game confirmation popup">
   &nbsp;
-  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with final stats, Leaderboard button and Play Again">
+  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with final stats, Play Again, Leaderboard and Home buttons">
   &nbsp;
-  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt and Leaderboard button">
+  <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt, Play Again, Leaderboard and Home buttons">
+</p>
+<p align="center">
+  <img src="screenshots/multi-over.png" width="30%" alt="Multiplayer final standings: winner headline, ranked players with scores and set counts">
+  &nbsp;
+  <img src="screenshots/multi-detail.png" width="30%" alt="Multiplayer player breakdown: sets found as miniature three-card strips with points and hint labels">
 </p>
 <p align="center">
   <img src="screenshots/update.png" width="40%" alt="Update banner at the top with an Install button">
@@ -62,8 +67,9 @@ These renders come from the native Linux build of the same `setui` screen
 (`./build/set-linux --headless-render ...`, 2× scale = 822×1720), so they show the exact
 layout and drawing code that ships in the Android APK. The states are produced by
 `--demo <state>` through the same update/pick code (`home`, `options`, `options_third`,
-`leaderboard`, `setup`, `multi`, `who`, `who_wrong`, `wrong`, `fresh`, `third`,
-`third_hint`, `third_over`, `penalty`, `picked`, `hint`, `invalid`, `confirm`, `over`, `update`).
+`leaderboard`, `setup`, `multi`, `multi_over`, `multi_detail`, `who`, `who_wrong`, `wrong`,
+`fresh`, `third`, `third_hint`, `third_over`, `penalty`, `picked`, `hint`, `invalid`,
+`confirm`, `over`, `update`).
 
 ## What it does
 
@@ -136,6 +142,16 @@ layout and drawing code that ships in the Android APK. The states are produced b
   <name>” and ticks the total MISSES counter. New Game and Play Again reset all player
   scores but keep the roster; hints, misses and the clock are table-wide. Hinted finds are
   devalued in multiplayer too (0.5 point after one hint, 0 after two or more).
+  The multiplayer end screen is a **final standings** sheet: the winner (or co-winners,
+  with shared competition placement for tied scores) is called out above a ranked list
+  showing each player's placement, colour dot, points, sets found and misses, with a
+  compact match summary underneath. Tapping any row opens that player's breakdown: their
+  placement and score plus every set they found as a miniature three-card strip, tagged
+  with the points earned and whether it was hinted. The breakdown scrolls for long
+  histories, and Back returns to the standings without losing Play Again. Every
+  round-complete panel has a visible **Home** action beside Play Again (alongside
+  Leaderboard in solo modes), so you can leave the finished round without relying on
+  system Back.
 - **Mobile text entry for names.** On Android, tapping a player-name field or the
   solo leaderboard name field (in Find the third and Full game) focuses the Blood field
   and opens the system keyboard through a small Java IME bridge (`ImeBridge.java`, a
@@ -299,10 +315,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.14.1",
-  "versionCode": 19,
-  "tag": "v0.14.1",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.14.1",
+  "version": "0.15.0",
+  "versionCode": 20,
+  "tag": "v0.15.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.15.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -457,8 +473,9 @@ BLOOD_CC="$PWD/scripts/linux-clang" blood build set_linux.main -o build/set-linu
 ```
 
 `--demo` accepts `home`, `options`, `options_third`, `leaderboard`, `setup`, `multi`,
-`who`, `who_wrong`, `wrong`, `fresh` (default), `third`, `third_hint`, `third_over`,
-`picked`, `invalid`, `hint`, `over`, `confirm`, `update`, `checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
+`multi_over`, `multi_detail`, `who`, `who_wrong`, `wrong`, `fresh` (default), `third`,
+`third_hint`, `third_over`, `picked`, `invalid`, `hint`, `over`, `confirm`, `update`,
+`checking` and `uptodate`. A normal interactive launch opens the home menu; headless renders skip the
 updater and are deterministic. Install only the static archive
 (no `libwgpu_native.so` in `/usr/local/lib`): the `ui` package links `-lwgpu_native`, so a
 shared library beside the archive would be preferred and the binary would then need it at
@@ -496,7 +513,7 @@ is no WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (59 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (64 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
@@ -515,7 +532,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.14.1`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.15.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -551,7 +568,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 59 tests, all on the host, no Android tools or GPU needed
+blood test     # 64 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -579,7 +596,10 @@ costs in every mode, the New Game and Leave confirmation cancel/confirm paths (i
 (add/remove/edit player fields, start), who-found/wrong-triple attribution (full-screen
 zone grid, corner taps, the mistake animation delay before zones open, six-player setup
 layout, negative scores, hint devaluation in attribution, a full game to the end with
-per-player totals and Play Again resetting scores, IME name bytes), the manual
+per-player totals and Play Again resetting scores, ranked standings with shared tie
+placement, found-set history strips, the player breakdown drill-in and empty state,
+six-player results/detail fit, snapshot history round-trips, visible Home actions on every
+round-complete screen, IME name bytes), the manual
 update-check checking/up-to-date/failed states and poll timer, and verifies that a clock
 second change paints two rolling digit faces with
 edge fade and requests roll frames, and round-trips the snapshot (clearing runtime

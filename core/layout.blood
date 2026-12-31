@@ -154,6 +154,129 @@ pub fn points_text(points: i64) -> str {
     if points == 2i64 || points == -2i64 { "$value pt" } else { "$value pts" }
 }
 
+// --- multiplayer results ----------------------------------------------------
+
+/// Player indices in standings order: score descending, ties keep roster order.
+pub fn ranked_players(s: State) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..s.players.len() { order.push(i) }
+    for i in 1..order.len() {
+        let cur = order[i]
+        let cur_sets = s.players[cur].sets
+        let at = i
+        while at > 0u64 && s.players[order[at - 1u64]].sets < cur_sets {
+            order[at] = order[at - 1u64]
+            at -= 1u64
+        }
+        order[at] = cur
+    }
+    order
+}
+
+/// 1-based competition placement: tied scores share a place and the next place skips.
+pub fn player_place(s: State, index: u64) -> u64 {
+    if index >= s.players.len() { return 0u64 }
+    let score = s.players[index].sets
+    let above = 0u64
+    for i in 0..s.players.len() {
+        if s.players[i].sets > score { above += 1u64 }
+    }
+    above + 1u64
+}
+
+pub fn place_label(place: u64) -> str {
+    match place {
+        1u64 => "1st"
+        2u64 => "2nd"
+        3u64 => "3rd"
+        4u64 => "4th"
+        5u64 => "5th"
+        6u64 => "6th"
+        _ => "${place}th"
+    }
+}
+
+/// Indices of every player tied for the highest score, in roster order.
+pub fn winner_indices(s: State) -> Vec<u64> {
+    let winners: Vec<u64> = []
+    if s.players.len() == 0u64 { return winners }
+    let max_sets = s.players[0].sets
+    for i in 0..s.players.len() {
+        if s.players[i].sets > max_sets { max_sets = s.players[i].sets }
+    }
+    for i in 0..s.players.len() {
+        if s.players[i].sets == max_sets { winners.push(i) }
+    }
+    winners
+}
+
+pub fn winner_headline(s: State) -> str {
+    let winners = winner_indices(s)
+    if winners.len() == 0u64 { return "" }
+    if winners.len() == 1u64 { return "${s.players[winners[0]].name} wins!" }
+    if winners.len() == 2u64 {
+        return "${s.players[winners[0]].name} & ${s.players[winners[1]].name} tie!"
+    }
+    "${winners.len()}-way tie!"
+}
+
+pub fn winner_detail(s: State) -> str {
+    let winners = winner_indices(s)
+    if winners.len() == 0u64 { return "" }
+    let top = s.players[winners[0]].sets
+    if winners.len() == 1u64 {
+        let p = s.players[winners[0]]
+        return "${points_text(top)} · ${found_text(p.found.len())} found"
+    }
+    if winners.len() == 2u64 { return "${points_text(top)} each" }
+    let names = ""
+    for i in 0..winners.len() {
+        if i > 0u64 {
+            if i + 1u64 == winners.len() { names = "${names} & " } else { names = "${names}, " }
+        }
+        names = "${names}${s.players[winners[i]].name}"
+    }
+    "${names} share ${points_text(top)}"
+}
+
+pub fn found_text(n: u64) -> str {
+    if n == 1u64 { "1 set" } else { "$n sets" }
+}
+
+pub fn award_text(award: u64) -> str {
+    if award == SCORE_CLEAN { return "+1 pt" }
+    if award == SCORE_ONE_HINT { return "+0.5 pt" }
+    "0 pts"
+}
+
+pub fn award_hint_text(award: u64) -> str {
+    if award == SCORE_ONE_HINT { return "1 hint" }
+    if award == SCORE_MANY_HINTS { return "2+ hints" }
+    ""
+}
+
+pub fn multi_found_total(s: State) -> u64 {
+    let total = 0u64
+    for i in 0..s.players.len() { total += s.players[i].found.len() }
+    total
+}
+
+pub fn multiplayer_summary(s: State) -> str {
+    "${time_text(s.elapsed_ns)} · ${found_text(multi_found_total(s))} · ${misses_text(s.game.mistakes)} · ${hints_text(s.game.hints)}"
+}
+
+pub fn player_result_meta(p: Player) -> str {
+    "${found_text(p.found.len())} · ${misses_text(p.mistakes)}"
+}
+
+/// Whether the multiplayer results screen is showing one player's set history.
+pub fn result_player_open(s: State) -> bool {
+    if s.mode != MODE_MULTI || s.result_player < 0i64 { return false }
+    let index = s.result_player.to_u64()
+    index < s.players.len() && s.screen == SCREEN_GAME
+    && s.game.phase == setgame.Phase.Finished && !s.attribution_pending
+}
+
 pub fn status_text(s: State) -> str {
     if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD {
         if s.game.phase == setgame.Phase.Finished {

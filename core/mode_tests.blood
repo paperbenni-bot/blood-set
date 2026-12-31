@@ -887,6 +887,28 @@ test "count find-the-third races record adjusted time and rank by it" {
     assert st.leaderboard.add(setui.MODE_FIND_THIRD, setui.LIMIT_CARDS, 1u64, slow) == 1u64
 }
 
+fn assert_game_over_home_action(name: str) {
+    let st = setui.demo_state(321u64, name)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let home = ui.key("root").child("over").child("panel").child("actions").child("home")
+    let .Some((hx, hy)) = center_of(w, home) else { assert false; return }
+    tap(mut w, mut st, hx, hy)
+    assert st.screen == setui.SCREEN_HOME
+    assert st.confirm == setui.CONFIRM_NONE
+    assert st.result_player == -1i64
+    assert st.game.phase == setgame.Phase.Finished
+}
+
+test "round complete screens offer a visible Home action" {
+    assert_game_over_home_action("over")
+    assert_game_over_home_action("third_over")
+    assert_game_over_home_action("multi_over")
+    assert_game_over_home_action("multi_detail")
+}
+
 test "page transitions slide with direction and never overlap the previous screen" {
     let st = setui.State.new_home(181u64)
     let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)

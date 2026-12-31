@@ -19,6 +19,8 @@ pub fn reset(mut s: State, seed: u64) {
     s.attribution_mistake = false
     s.pending_flash = FLASH_SET
     s.last_finder = -1
+    s.pending_cards.clear()
+    s.result_player = -1i64
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
@@ -36,7 +38,11 @@ pub fn reset(mut s: State, seed: u64) {
     s.score_kind = active_kind
     s.score_value = active_value
     if s.mode == MODE_MULTI {
-        for i in 0..s.players.len() { s.players[i].sets = 0i64 }
+        for i in 0..s.players.len() {
+            s.players[i].sets = 0i64
+            s.players[i].found.clear()
+            s.players[i].mistakes = 0u64
+        }
     }
     s.error_no += 1u64
     s.flash_no += 1u64
@@ -216,6 +222,8 @@ fn leave_home(mut s: State) {
     s.attribution_pending = false
     s.attribution_wait = false
     s.attribution_mistake = false
+    s.pending_cards.clear()
+    s.result_player = -1i64
     s.score_qualifies = false
     s.score_saved = false
     s.score_rank = 0u64
@@ -247,6 +255,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 return move cmds
             }
             let before = s.game.board.len()
+            // Capture the three cards before Game.pick removes them and deals replacements,
+            // so multiplayer attribution can keep the found set for the results detail view.
+            let found_a = setgame.Card.from_code(0u8)
+            let found_b = setgame.Card.from_code(0u8)
+            let found_c = setgame.Card.from_code(0u8)
+            if s.game.selected.len() == 2u64 && idx < s.game.board.len() && !s.game.is_selected(idx) {
+                found_a = s.game.board[s.game.selected[0]]
+                found_b = s.game.board[s.game.selected[1]]
+                found_c = s.game.board[idx]
+            }
             let result = s.game.pick(idx)
             match result {
                 .FoundSet => {
@@ -280,6 +298,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         s.flash = FLASH_NONE
                         s.flash_no += 1u64
                         s.pending_flash = if dealt { FLASH_DEAL } else { FLASH_SET }
+                        s.pending_cards.clear()
+                        s.pending_cards.push(found_a)
+                        s.pending_cards.push(found_b)
+                        s.pending_cards.push(found_c)
                         s.attribution_pending = true
                     } else {
                         s.flash = if dealt { FLASH_DEAL } else { FLASH_SET }
@@ -294,6 +316,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         s.flash = FLASH_NONE
                         s.flash_no += 1u64
                         s.last_finder = -1i64
+                        s.pending_cards.clear()
                         s.attribution_pending = false
                         s.attribution_mistake = false
                         s.attribution_wait = true
@@ -476,6 +499,16 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.score_name = value.clone()
             }
         }
+        .OpenPlayerResult(index) => {
+            if s.screen == SCREEN_GAME && s.mode == MODE_MULTI
+                && s.game.phase == setgame.Phase.Finished && !s.attribution_pending
+                && index < s.players.len() {
+                s.result_player = index.to_i64()
+            }
+        }
+        .ClosePlayerResult => {
+            s.result_player = -1i64
+        }
         .SaveScore => {
             if s.screen == SCREEN_GAME && s.mode != MODE_MULTI
                 && s.game.phase == setgame.Phase.Finished && s.score_qualifies && !s.score_saved {
@@ -531,6 +564,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 && index < s.players.len() {
                 if s.attribution_mistake {
                     s.players[index].sets -= SCORE_CLEAN.to_i64()
+                    s.players[index].mistakes += 1u64
                     s.last_finder = index.to_i64()
                     s.attribution_pending = false
                     s.attribution_mistake = false
@@ -541,6 +575,14 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 } else {
                     s.players[index].sets += s.pending_award.to_i64()
+                    if s.pending_cards.len() >= 3u64 {
+                        s.players[index].found.push(FoundSet {
+                            a: s.pending_cards[0]
+                            b: s.pending_cards[1]
+                            c: s.pending_cards[2]
+                            award: s.pending_award
+                        })
+                    }
                     s.last_finder = index.to_i64()
                     s.attribution_pending = false
                     s.attribution_mistake = false
@@ -548,6 +590,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.flash_no += 1u64
                     cmds.after(std.time.millis(FLASH_MS), Msg.ClearFlash(s.flash_no))
                 }
+                s.pending_cards.clear()
             }
         }
         .Hint => {

@@ -135,8 +135,8 @@ test "multiplayer plays to the end, attributes every set and Play Again resets s
     assert st.game.phase == setgame.Phase.Finished
     assert st.players[0].sets + st.players[1].sets == st.game.sets.to_i64()
     assert st.game.sets >= 40u64
-    assert center_of(w, ui.key("root").child("over").child("panel").child("again")) is .Some(_)
-    let .Some((ax, ay)) = center_of(w, ui.key("root").child("over").child("panel").child("again")) else { assert false; return }
+    assert center_of(w, ui.key("root").child("over").child("panel").child("actions").child("again")) is .Some(_)
+    let .Some((ax, ay)) = center_of(w, ui.key("root").child("over").child("panel").child("actions").child("again")) else { assert false; return }
     tap(mut w, mut st, ax, ay)
     assert st.game.phase == setgame.Phase.Playing
     assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
@@ -235,4 +235,242 @@ test "setup fits six players with Add player under the list and Start at the bot
         let row = list.child("row_${st.players[i].id}")
         assert center_of(w, row.child("name")) is .Some(_)
     }
+}
+
+test "multiplayer standings rank ties in competition order and name winners" {
+    let st = setui.State.new(301u64)
+    st.open_setup()
+    for _ in 0..2u64 {
+        let c = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut st, .AddPlayer, move c)
+    }
+    assert st.players.len() == 4u64
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    st.players[2].name = "Cara"
+    st.players[3].name = "Dan"
+    st.players[0].sets = 5i64
+    st.players[1].sets = 2i64
+    st.players[2].sets = 2i64
+    st.players[3].sets = -2i64
+    let order = setui.ranked_players(st)
+    assert order.len() == 4u64
+    assert order[0] == 0u64 && order[1] == 1u64 && order[2] == 2u64 && order[3] == 3u64
+    assert setui.player_place(st, 0u64) == 1u64
+    assert setui.player_place(st, 1u64) == 2u64 && setui.player_place(st, 2u64) == 2u64
+    assert setui.player_place(st, 3u64) == 4u64
+    assert setui.place_label(1u64) == "1st" && setui.place_label(2u64) == "2nd"
+    assert setui.place_label(4u64) == "4th"
+    assert setui.winner_headline(st) == "Alice wins!"
+    assert setui.winner_detail(st) == "2.5 pts · 0 sets found"
+    // Bob and Cara tie at the top; ties keep roster order and share placement.
+    st.players[0].sets = 2i64
+    st.players[1].sets = 5i64
+    st.players[2].sets = 5i64
+    let tie_order = setui.ranked_players(st)
+    assert tie_order[0] == 1u64 && tie_order[1] == 2u64
+    assert tie_order[2] == 0u64 && tie_order[3] == 3u64
+    assert setui.player_place(st, 1u64) == 1u64 && setui.player_place(st, 2u64) == 1u64
+    assert setui.player_place(st, 0u64) == 3u64
+    assert setui.winner_headline(st) == "Bob & Cara tie!"
+    assert setui.winner_detail(st) == "2.5 pts each"
+    // Three-way tie.
+    st.players[0].sets = 4i64
+    st.players[1].sets = 4i64
+    st.players[2].sets = 4i64
+    assert setui.winner_headline(st) == "3-way tie!"
+    assert setui.winner_detail(st) == "Alice, Bob & Cara share 2 pts"
+    // Negative scores still rank the least-negative player first.
+    st.players[0].sets = -2i64
+    st.players[1].sets = -4i64
+    st.players[2].sets = -6i64
+    st.players[3].sets = -8i64
+    assert setui.ranked_players(st)[0] == 0u64
+    assert setui.winner_headline(st) == "Alice wins!"
+    // Award and summary copy used by the results and detail panels.
+    assert setui.award_text(setui.SCORE_CLEAN) == "+1 pt"
+    assert setui.award_text(setui.SCORE_ONE_HINT) == "+0.5 pt"
+    assert setui.award_text(setui.SCORE_MANY_HINTS) == "0 pts"
+    assert setui.award_hint_text(setui.SCORE_CLEAN) == ""
+    assert setui.award_hint_text(setui.SCORE_ONE_HINT) == "1 hint"
+    assert setui.award_hint_text(setui.SCORE_MANY_HINTS) == "2+ hints"
+}
+
+test "multiplayer results capture found sets and open a player breakdown" {
+    let st = setui.State.new(77u64)
+    st.open_setup()
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((i, j, k)) = st.game.find_set() else { assert false; return }
+    let expected = [st.game.board[i], st.game.board[j], st.game.board[k]]
+    for idx in [i, j, k] {
+        let .Some((cx, cy)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, cx, cy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    assert st.pending_cards.len() == 3u64
+    let zone = ui.key("root").child("who").index(0u64).child("who_0")
+    let .Some((wx, wy)) = center_of(w, zone) else { assert false; return }
+    tap(mut w, mut st, wx, wy)
+    assert st.players[0].found.len() == 1u64
+    assert st.players[1].found.is_empty()
+    assert st.pending_cards.is_empty()
+    let found = st.players[0].found[0]
+    assert found.a == expected[0] && found.b == expected[1] && found.c == expected[2]
+    assert setgame.forms_set(found.a, found.b, found.c)
+    assert found.award == setui.SCORE_CLEAN
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    // Bob gets a wrong triple: recorded as a mistake, not a found set.
+    let (x, y, z) = first_wrong_triple(st)
+    for idx in [x, y, z] {
+        let .Some((cx, cy)) = card_center(w, idx) else { assert false; return }
+        tap(mut w, mut st, cx, cy)
+        let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    }
+    w.input_with(mut st, ui.Input.Tick { now_ns: 2_000_000_000u64 }, setui.draw, setui.on)
+    assert st.attribution_pending && st.attribution_mistake
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let zone_b = ui.key("root").child("who").index(1u64).child("who_1")
+    let .Some((bx, by)) = center_of(w, zone_b) else { assert false; return }
+    tap(mut w, mut st, bx, by)
+    assert st.players[1].mistakes == 1u64 && st.players[1].found.is_empty()
+    assert st.players[1].sets == -2i64
+    // Finish the round and check the ranked results and drill-in breakdown.
+    st.game.phase = setgame.Phase.Finished
+    st.end_reason = setui.END_DECK
+    st.elapsed_ns = 65_000_000_000u64
+    assert setui.multiplayer_summary(st) == "1:05 · 1 set · 1 miss · 0 hints"
+    w.invalidate()
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel_id = ui.key("root").child("over").child("panel")
+    let standings = panel_id.child("standings")
+    let row0 = standings.child("p0")
+    let row1 = standings.child("p1")
+    let .Some(r0_row) = w.slab.shown.find(row0) else { assert false; return }
+    let .Some(r1_row) = w.slab.shown.find(row1) else { assert false; return }
+    let r0 = w.slab.shown.presented[r0_row]
+    let r1 = w.slab.shown.presented[r1_row]
+    assert r0.y < r1.y
+    assert center_of(w, ui.key("root").child("over").child("panel").child("hint")) is .Some(_)
+    let .Some((r0x, r0y)) = center_of(w, row0) else { assert false; return }
+    tap(mut w, mut st, r0x, r0y)
+    assert st.result_player == 0i64 && setui.result_player_open(st)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let detail = panel_id
+    assert center_of(w, detail.child("sets").child("s0")) is .Some(_)
+    assert center_of(w, detail.child("detail_top").child("back")) is .Some(_)
+    assert center_of(w, detail.child("standings")) is .None
+    let .Some((bx2, by2)) = center_of(w, detail.child("detail_top").child("back")) else { assert false; return }
+    tap(mut w, mut st, bx2, by2)
+    assert st.result_player == -1i64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some((r1x, r1y)) = center_of(w, row1) else { assert false; return }
+    tap(mut w, mut st, r1x, r1y)
+    assert st.result_player == 1i64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    assert center_of(w, detail.child("empty")) is .Some(_)
+    assert center_of(w, detail.child("sets").child("s0")) is .None
+    // Play Again from the detail view resets scores and history.
+    let .Some((ax, ay)) = center_of(w, detail.child("actions").child("again")) else { assert false; return }
+    tap(mut w, mut st, ax, ay)
+    assert st.game.phase == setgame.Phase.Playing
+    assert st.result_player == -1i64
+    assert st.players[0].sets == 0i64 && st.players[1].sets == 0i64
+    assert st.players[0].found.is_empty() && st.players[1].found.is_empty()
+    assert st.players[1].mistakes == 0u64
+}
+
+test "six-player results fit the phone and history scrolls inside the detail panel" {
+    let st = setui.State.new(88u64)
+    st.open_setup()
+    for _ in 0..4u64 {
+        let c = ui.Cmds.new<setui.Msg>()
+        let _ = setui.on(mut st, .AddPlayer, move c)
+    }
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    let scores = [2i64, 4i64, 10i64, 6i64, 8i64, 12i64]
+    for i in 0..6u64 {
+        st.players[i].name = "P${i + 1}"
+        st.players[i].sets = scores[i]
+    }
+    for _ in 0..12u64 {
+        st.players[5].found.push(setui.FoundSet {
+            a: setgame.Card.from_code(0u8)
+            b: setgame.Card.from_code(1u8)
+            c: setgame.Card.from_code(2u8)
+            award: setui.SCORE_CLEAN
+        })
+    }
+    st.game.phase = setgame.Phase.Finished
+    st.end_reason = setui.END_DECK
+    st.elapsed_ns = 90_000_000_000u64
+    let w = ui.Scene.open<setui.Msg>(256u64, 411.0, 860.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel_id = ui.key("root").child("over").child("panel")
+    let .Some(panel_row) = w.slab.shown.find(panel_id) else { assert false; return }
+    let pr = w.slab.shown.presented[panel_row]
+    assert pr.y >= 0.0 && pr.y + pr.h <= 860.0
+    let standings = panel_id.child("standings")
+    let ranked = [5u64, 2u64, 4u64, 3u64, 1u64, 0u64]
+    let prev_y = -1.0
+    for idx in ranked {
+        let .Some((_, ry)) = center_of(w, standings.child("p$idx")) else { assert false; return }
+        assert ry > prev_y
+        prev_y = ry
+    }
+    let .Some((wx, wy)) = center_of(w, standings.child("p5")) else { assert false; return }
+    tap(mut w, mut st, wx, wy)
+    assert st.result_player == 5i64
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let .Some(panel_row2) = w.slab.shown.find(panel_id) else { assert false; return }
+    let pr2 = w.slab.shown.presented[panel_row2]
+    assert pr2.y >= 0.0 && pr2.y + pr2.h <= 860.0
+    let sets_id = panel_id.child("sets")
+    assert center_of(w, sets_id.child("s0")) is .Some(_)
+    assert center_of(w, panel_id.child("detail_top").child("back")) is .Some(_)
+    assert center_of(w, panel_id.child("actions").child("again")) is .Some(_)
+}
+
+test "multiplayer history and detail state round-trip snapshots" {
+    let st = setui.State.new(91u64)
+    st.open_setup()
+    st.players[0].name = "Alice"
+    st.players[1].name = "Bob"
+    let cmds = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMultiGame, move cmds)
+    st.game.phase = setgame.Phase.Finished
+    st.end_reason = setui.END_DECK
+    st.elapsed_ns = 42_000_000_000u64
+    st.players[0].sets = 2i64
+    st.players[0].found.push(setui.FoundSet {
+        a: setgame.Card.from_code(0u8)
+        b: setgame.Card.from_code(1u8)
+        c: setgame.Card.from_code(2u8)
+        award: setui.SCORE_CLEAN
+    })
+    st.players[1].sets = -2i64
+    st.players[1].mistakes = 1u64
+    st.result_player = 0i64
+    let back = setui.restore(std.bytes.of_str(setui.snapshot(st)))
+    assert back.players[0].found.len() == 1u64
+    assert back.players[0].found[0].a == setgame.Card.from_code(0u8)
+    assert back.players[0].found[0].b == setgame.Card.from_code(1u8)
+    assert back.players[0].found[0].c == setgame.Card.from_code(2u8)
+    assert back.players[0].found[0].award == setui.SCORE_CLEAN
+    assert back.players[1].mistakes == 1u64
+    assert back.result_player == 0i64
+    assert setui.result_player_open(back)
+    // Older snapshots without the history fields still decode to empty history.
+    let old: setui.Player = std.json.decode<setui.Player>(
+        "{\"id\":7,\"name\":\"Old\",\"sets\":4}") ?? setui.Player {}
+    assert old.id == 7u64 && old.found.is_empty() && old.mistakes == 0u64
 }

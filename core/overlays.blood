@@ -91,6 +91,271 @@ fn over_stat(mut v: ui.View<Msg>, key: str, value: str, label: str, ink: ui.Colo
     }
 }
 
+fn multi_result_row(mut v: ui.View<Msg>, s: State, index: u64, ink: ui.Color, quiet: ui.Color) {
+    let p = s.players[index]
+    let place = player_place(s, index)
+    let winner = place == 1u64
+    let row_bg = if winner { rgba(0xFFC857, 0.15) } else { rgba(0xFF_FFFF, 0.055) }
+    let row_hover = if winner { rgba(0xFFC857, 0.21) } else { rgba(0xFF_FFFF, 0.10) }
+    let row_pressed = if winner { rgba(0xFFC857, 0.27) } else { rgba(0xFF_FFFF, 0.15) }
+    let row_border = if winner { col_gold() } else { rgba(0xFF_FFFF, 0.12) }
+    let rank_bg = if winner { col_gold() } else { rgba(0xFF_FFFF, 0.10) }
+    let rank_ink = if winner { col_primary_ink() } else { quiet }
+    let score_ink = if winner { col_gold() } else { ink }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg)
+        hover_bg: .Some(row_hover)
+        pressed_bg: .Some(row_pressed)
+        border_w: if winner { 1.5 } else { 1.0 }
+        border: .Some(row_border)
+        radius: 14.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let rank_st = v.style(ui.Style { bg: .Some(rank_bg), radius: 8.0 })
+    let rank_font = ui.Font {
+        letter_spacing: 0.5
+        ..ui.Font.aligned(10.5, ui.FACE_BOLD, .Center)
+    }
+    let rank_text_st = v.style(text_style(rank_font, rank_ink))
+    let name_st = v.style(text_style(font(16.0, ui.FACE_BOLD), ink))
+    let meta_st = v.style(text_style(font(11.5, ui.FACE_MEDIUM), quiet))
+    let score_st = v.style(text_style(font_center(17.5, ui.FACE_BOLD), score_ink))
+    let dot_st = v.style(ui.Style { bg: .Some(col_player(index)), radius: 5.0 })
+    v.row("p$index", ui.Box {
+        w: .Fill, h: .Fixed(56.0), gap: 8.0, align: .Center, style: row_st,
+        pad: ui.Insets.xy(10.0, 0.0)
+    }) { mut v =>
+        v.on_click(Msg.OpenPlayerResult(index))
+        v.row("rank", ui.Box {
+            w: .Fixed(35.0), h: .Fixed(22.0), style: rank_st, align: .Center, justify: .Center
+        }) { mut v =>
+            v.text("t", place_label(place), rank_text_st)
+        }
+        v.rect("dot", ui.Box { w: .Fixed(9.0), h: .Fixed(9.0), style: dot_st })
+        v.decorative()
+        v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 1.0, align: .Start, justify: .Center }) { mut v =>
+            v.row("name_row", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                if winner {
+                    v.image("trophy", ui.Size { w: 13.0, h: 13.0 }, s.icon_image(ICON_TROPHY))
+                }
+                v.text_box("name", p.name, .Fill, .Hug, name_st)
+            }
+            v.text_box("meta", player_result_meta(p), .Fill, .Hug, meta_st)
+        }
+        v.col("score", ui.Box { w: .Hug, h: .Hug, align: .End, justify: .Center }) { mut v =>
+            v.text("v", points_text(p.sets), score_st)
+        }
+        v.image("go", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_RIGHT))
+    }
+}
+
+fn multi_set_row(mut v: ui.View<Msg>, s: State, index: u64, f: FoundSet, quiet: ui.Color) {
+    let strip_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.045))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.10))
+        radius: 13.0
+    })
+    let points_color = if f.award == SCORE_CLEAN {
+        col_mint()
+    } else if f.award == SCORE_ONE_HINT {
+        col_gold()
+    } else {
+        quiet
+    }
+    let pts_st = v.style(text_style(font_center(14.0, ui.FACE_BOLD), points_color))
+    let hint_st = v.style(text_style(font_center(10.0, ui.FACE_MEDIUM), quiet))
+    v.row("s$index", ui.Box {
+        w: .Fill, h: .Fixed(66.0), gap: 8.0, align: .Center, style: strip_st, pad: ui.Insets.xy(8.0, 0.0)
+    }) { mut v =>
+        v.row("cards", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center, justify: .Start }) { mut v =>
+            mini_card(mut v, s, "a", f.a, 38.0, 56.0)
+            mini_card(mut v, s, "b", f.b, 38.0, 56.0)
+            mini_card(mut v, s, "c", f.c, 38.0, 56.0)
+        }
+        v.col("meta", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, gap: 2.0 }) { mut v =>
+            v.text("pts", award_text(f.award), pts_st)
+            let hint = award_hint_text(f.award)
+            if hint.len() > 0u64 { v.text("hint", hint, hint_st) }
+        }
+    }
+}
+
+fn multi_player_detail(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color,
+    play_label: ui.StyleId, play_box: ui.StyleId, alt_label: ui.StyleId, alt_box: ui.StyleId) {
+    let index = s.result_player.to_u64()
+    let p = s.players[index]
+    let place = player_place(s, index)
+    let vp = v.vp()
+    let back_st = v.style(ui.Style {
+        bg: .Some(rgba(0xFF_FFFF, 0.09))
+        hover_bg: .Some(rgba(0xFF_FFFF, 0.15))
+        pressed_bg: .Some(rgba(0xFF_FFFF, 0.21))
+        border_w: 1.0
+        border: .Some(rgba(0xFF_FFFF, 0.18))
+        radius: 11.0
+        animate: true
+        transition: .Curve(motion.SETTLE.enter)
+    })
+    let back_label = v.style(text_style(font(12.5, ui.FACE_BOLD), ink))
+    let place_ink = if place == 1u64 { col_primary_ink() } else { quiet }
+    let place_bg = if place == 1u64 { col_gold() } else { rgba(0xFF_FFFF, 0.10) }
+    let place_box_st = v.style(ui.Style { bg: .Some(place_bg), radius: 9.0 })
+    let place_font = ui.Font {
+        letter_spacing: 0.3
+        ..ui.Font.aligned(10.5, ui.FACE_BOLD, .Center)
+    }
+    let place_text_st = v.style(text_style(place_font, place_ink))
+    let dot_st = v.style(ui.Style { bg: .Some(col_player(index)), radius: 7.0 })
+    let name_st = v.style(text_style(font(23.0, ui.FACE_BOLD), ink))
+    let meta_st = v.style(text_style(font(12.5, ui.FACE_MEDIUM), quiet))
+    let score_ink = if place == 1u64 { col_gold() } else { ink }
+    let score_st = v.style(text_style(font_center(21.0, ui.FACE_BOLD), score_ink))
+    let section_font = ui.Font {
+        letter_spacing: 1.0
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Left)
+    }
+    let section_st = v.style(text_style(section_font, quiet))
+    let empty_title = v.style(text_style(font_center(15.0, ui.FACE_BOLD), ink))
+    let empty_detail = v.style(text_style(font_center(12.0, ui.FACE_MEDIUM), quiet))
+    v.row("detail_top", ui.Box {
+        w: .Fill, h: .Fixed(32.0), gap: 8.0, align: .Center, justify: .SpaceBetween
+    }) { mut v =>
+        v.row("back", ui.Box {
+            w: .Hug, h: .Fill, style: back_st, align: .Center, justify: .Center, gap: 3.0,
+            pad: ui.Insets.xy(8.0, 0.0)
+        }) { mut v =>
+            v.on_click(Msg.ClosePlayerResult)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+            v.text("l", "Results", back_label)
+        }
+        v.row("place", ui.Box {
+            w: .Hug, h: .Fixed(24.0), style: place_box_st, align: .Center, justify: .Center,
+            pad: ui.Insets.xy(9.0, 0.0)
+        }) { mut v =>
+            let label = if place == 1u64 { "WINNER · 1st" } else { "${place_label(place)} place" }
+            v.text("l", label, place_text_st)
+        }
+    }
+    v.row("player", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: dot_st })
+        v.decorative()
+        v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Start }) { mut v =>
+            v.text_box("name", p.name, .Fill, .Hug, name_st)
+            v.text_box("meta", player_result_meta(p), .Fill, .Hug, meta_st)
+        }
+        v.col("score", ui.Box { w: .Hug, h: .Hug, align: .End, justify: .Center }) { mut v =>
+            v.text("v", points_text(p.sets), score_st)
+        }
+    }
+    let n = p.found.len()
+    v.text("sets_title", "SETS FOUND (${n})", section_st)
+    if n == 0u64 {
+        let empty_st = v.style(ui.Style {
+            bg: .Some(rgba(0xFF_FFFF, 0.04))
+            border_w: 1.0
+            border: .Some(rgba(0xFF_FFFF, 0.10))
+            radius: 14.0
+        })
+        v.col("empty", ui.Box {
+            w: .Fill, h: .Fixed(92.0), style: empty_st, align: .Center, justify: .Center, gap: 3.0
+        }) { mut v =>
+            v.text("t", "No sets found", empty_title)
+            v.text("d", "Better luck next round.", empty_detail)
+        }
+    } else {
+        let row_h = 66.0
+        let gap = 8.0
+        let content_h = n.to_f32() * row_h + (n - 1u64).to_f32() * gap
+        let max_h = std.num.max<f32>(110.0, vp.h - 288.0 - s.safe_top - s.safe_bottom)
+        let list_h = std.num.min<f32>(content_h, max_h)
+        v.scroll("sets", ui.Box { w: .Fill, h: .Fixed(list_h), gap: 8.0 }) { mut v =>
+            for i in 0..n {
+                multi_set_row(mut v, s, i, p.found[i], quiet)
+            }
+        }
+    }
+    v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
+        v.row("again", ui.Box {
+            w: .Fill, h: .Fill, style: play_box, align: .Center, justify: .Center, gap: 7.0
+        }) { mut v =>
+            v.on_click(Msg.NewGame)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+            v.text("l", "Play Again", play_label)
+        }
+        v.row("home", ui.Box {
+            w: .Fixed(108.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+        }) { mut v =>
+            v.on_click(Msg.AskLeaveGame)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+            v.text("l", "Home", alt_label)
+        }
+    }
+}
+
+fn multi_standings(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color,
+    play_label: ui.StyleId, play_box: ui.StyleId, alt_label: ui.StyleId, alt_box: ui.StyleId) {
+    let kicker_font = ui.Font {
+        letter_spacing: 1.2
+        ..ui.Font.aligned(9.5, ui.FACE_BOLD, .Center)
+    }
+    let kicker_st = v.style(text_style(kicker_font, quiet))
+    let title_st = v.style(text_style(font_center(25.0, ui.FACE_BOLD), ink))
+    let detail_st = v.style(text_style(font_center(13.0, ui.FACE_MEDIUM), quiet))
+    let footer_st = v.style(text_style(font_center(12.0, ui.FACE_SEMIBOLD), quiet))
+    let hint_st = v.style(text_style(font_center(11.0, ui.FACE_MEDIUM), quiet))
+    let order = ranked_players(s)
+    v.text("kicker", "MULTIPLAYER · ${format_label(MODE_MULTI, limit_kind(s), limit_value(s))}", kicker_st)
+    v.text_box("title", winner_headline(s), .Fill, .Hug, title_st)
+    v.text_box("detail", winner_detail(s), .Fill, .Hug, detail_st)
+    v.col("standings", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        for rank_ix in 0..order.len() {
+            multi_result_row(mut v, s, order[rank_ix], ink, quiet)
+        }
+    }
+    v.text_box("summary", multiplayer_summary(s), .Fill, .Hug, footer_st)
+    v.text("hint", "Tap a player to see their sets", hint_st)
+    v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
+        v.row("again", ui.Box {
+            w: .Fill, h: .Fill, style: play_box, align: .Center, justify: .Center, gap: 7.0
+        }) { mut v =>
+            v.on_click(Msg.NewGame)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+            v.text("l", "Play Again", play_label)
+        }
+        v.row("home", ui.Box {
+            w: .Fixed(108.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+        }) { mut v =>
+            v.on_click(Msg.AskLeaveGame)
+            v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+            v.text("l", "Home", alt_label)
+        }
+    }
+}
+
+fn multiplayer_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color,
+    backdrop: ui.StyleId, panel: ui.StyleId, play_label: ui.StyleId, play_box: ui.StyleId,
+    alt_label: ui.StyleId, alt_box: ui.StyleId) {
+    let detail_open = result_player_open(s)
+    v.col("over", ui.Box {
+        w: .Fill, h: .Fill, style: backdrop, align: .Center, justify: .Center, pad: ui.Insets.all(22.0)
+    }) { mut v =>
+        if detail_open {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ClosePlayerResult)
+        } else {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AskLeaveGame)
+        }
+        v.col("panel", ui.Box { w: .Fill, h: .Hug, style: panel, align: .Center, gap: 10.0 }) { mut v =>
+            if detail_open {
+                multi_player_detail(mut v, s, ink, quiet, play_label, play_box, alt_label, alt_box)
+            } else {
+                multi_standings(mut v, s, ink, quiet, play_label, play_box, alt_label, alt_box)
+            }
+        }
+    }
+}
+
 pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) {
     let backdrop = v.style(ui.Style {
         bg: .Some(rgba(0x03100E, 0.82))
@@ -116,7 +381,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     })
     let title = v.style(text_style(font_center(25.0, ui.FACE_BOLD), ink))
     let detail = v.style(text_style(font_center(13.0, ui.FACE_MEDIUM), quiet))
-    let new_label = v.style(text_style(font_center(15.5, ui.FACE_BOLD), col_primary_ink()))
+    let new_label = v.style(text_style(font_center(15.0, ui.FACE_BOLD), col_primary_ink()))
     let new_box = v.style(ui.Style {
         bg: .Some(col_gold())
         hover_bg: .Some(col_gold_hover())
@@ -125,7 +390,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         animate: true
         transition: .Curve(motion.POP.enter)
     })
-    let alt_label = v.style(text_style(font_center(14.5, ui.FACE_BOLD), ink))
+    let alt_label = v.style(text_style(font_center(13.5, ui.FACE_BOLD), ink))
     let alt_box = v.style(ui.Style {
         bg: .Some(rgba(0xFF_FFFF, 0.13))
         hover_bg: .Some(rgba(0xFF_FFFF, 0.20))
@@ -154,6 +419,10 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         animate: true
         transition: .Curve(motion.SETTLE.enter)
     })
+    if s.mode == MODE_MULTI {
+        multiplayer_over(mut v, s, ink, quiet, backdrop, panel, new_label, new_box, alt_label, alt_box)
+        return
+    }
     let multi_line = v.style(text_style(font_center(12.5, ui.FACE_SEMIBOLD), quiet))
     let is_third = s.mode == MODE_FIND_THIRD
     let solo_scored = s.mode != MODE_MULTI
@@ -232,20 +501,27 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                 }
             }
             if solo_scored {
-                v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
+                v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 8.0 }) { mut v =>
                     v.row("again", ui.Box {
-                        w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0
+                        w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 5.0
                     }) { mut v =>
                         v.on_click(Msg.NewGame)
-                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_ROTATE_CCW))
+                        v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_ROTATE_CCW))
                         v.text("l", "Play Again", new_label)
                     }
                     v.row("scores", ui.Box {
-                        w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 7.0
+                        w: .Fill, h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
                     }) { mut v =>
                         v.on_click(Msg.OpenLeaderboard)
-                        v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_TROPHY))
+                        v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_TROPHY))
                         v.text("l", "Leaderboard", alt_label)
+                    }
+                    v.row("home", ui.Box {
+                        w: .Fixed(78.0), h: .Fill, style: alt_box, align: .Center, justify: .Center, gap: 4.0
+                    }) { mut v =>
+                        v.on_click(Msg.AskLeaveGame)
+                        v.image("icon", ui.Size { w: 14.0, h: 14.0 }, s.icon_image(ICON_CHEVRON_LEFT))
+                        v.text("l", "Home", alt_label)
                     }
                 }
             } else {

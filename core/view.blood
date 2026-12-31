@@ -29,6 +29,25 @@ fn draw_symbols(mut v: ui.View<Msg>, s: State, c: setgame.Card, cw: f32) {
     }
 }
 
+/// Small read-only card face used by the multiplayer result history strips.
+pub fn mini_card(mut v: ui.View<Msg>, s: State, key: str, c: setgame.Card, cw: f32, ch: f32) {
+    let radius = std.num.max<f32>(4.0, cw * 0.12)
+    let st = v.style(ui.Style {
+        bg: .Some(col_card())
+        radius
+        border_w: 1.0
+        border: .Some(col_card_edge())
+        shadow_blur: 5.0
+        shadow_dy: 2.0
+        shadow_alpha: 0.16
+    })
+    v.stack(key, ui.Box { w: .Fixed(cw), h: .Fixed(ch) }) { mut v =>
+        v.stack("face_${c.code}", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            draw_symbols(mut v, s, c, cw)
+        }
+    }
+}
+
 pub fn divider(mut v: ui.View<Msg>, key: str) {
     let st = v.style(ui.Style { bg: .Some(rgba(0xFF_FFFF, 0.26)) })
     v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fixed(24.0), style: st })

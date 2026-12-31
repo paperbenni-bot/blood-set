@@ -84,8 +84,8 @@ export const screenshots = [
     file: 'game-over.png',
     title: 'Game over',
     category: 'full',
-    alt: 'Game over panel with the final stats',
-    caption: 'Final stats and a quick Play Again.'
+    alt: 'Game over panel with final stats, Play Again, Leaderboard and Home buttons',
+    caption: 'Final stats, Play Again, Leaderboard or back Home.'
   },
   {
     id: 'third',
@@ -108,7 +108,7 @@ export const screenshots = [
     file: 'third-over.png',
     title: 'Top 10 time',
     category: 'third',
-    alt: 'Find-the-third round over: top 10 name prompt and Leaderboard button',
+    alt: 'Find-the-third round over: top 10 name prompt, Play Again, Leaderboard and Home buttons',
     caption: 'Save your name when you reach the top 10.'
   },
   {
@@ -126,5 +126,21 @@ export const screenshots = [
     category: 'multi',
     alt: 'Wrong set animation before the who-picked-it zones open',
     caption: 'Wrong triple, then pick who did it.'
+  },
+  {
+    id: 'multi-over',
+    file: 'multi-over.png',
+    title: 'Final standings',
+    category: 'multi',
+    alt: 'Multiplayer final standings: winner headline, ranked players with scores and set counts',
+    caption: 'Winner headline, ranked placements, scores and set counts.'
+  },
+  {
+    id: 'multi-detail',
+    file: 'multi-detail.png',
+    title: 'Sets found',
+    category: 'multi',
+    alt: 'Multiplayer player breakdown: sets found as miniature three-card strips with points and hint labels',
+    caption: 'Tap any player to see every set they found.'
   }
 ]

@@ -41,7 +41,9 @@ Pass-and-play for **2 to 6 players** on one shared table. Whoever spots a set ta
 
 - Hinted finds are devalued just like solo play.
 - A wrong triple triggers the same red mistake animation, then asks **“Who picked it?”** Tapping a name subtracts **1 point** from that player (scores can go negative).
-- New Game and Play Again reset scores but keep the player roster.
+- The round ends with a ranked **final standings** sheet: the winner or co-winners are called out at the top, and every player row shows their placement, score, sets found and misses. Tied scores share a placement.
+- Tap any player row to see every set they found as a miniature three-card strip with its points and whether it was hinted. **Results** (or Back) returns to the standings.
+- New Game and Play Again reset scores and found-set history but keep the player roster. The round-complete screen also has a visible **Home** action next to Play Again.
 
 ## Hints and penalties at a glance
 

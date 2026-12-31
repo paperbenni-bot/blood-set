@@ -1,6 +1,15 @@
 /// Named demo states used by `--demo` screenshots and manual previews.
 namespace setui
 
+fn demo_found(a: u8, b: u8, c: u8, award: u64) -> FoundSet {
+    FoundSet {
+        a: setgame.Card.from_code(a)
+        b: setgame.Card.from_code(b)
+        c: setgame.Card.from_code(c)
+        award
+    }
+}
+
 /// Play the game into a named demo state through the same update and pick code
 /// (`fresh`, `picked`, `invalid`, `hint`, `over`, `update`, `home` or `third`).
 pub fn demo_state(seed: u64, name: str) -> State {
@@ -84,6 +93,47 @@ pub fn demo_state(seed: u64, name: str) -> State {
             s.clock_prev_secs = s.clock_secs
             s.clock_start_ns = 0u64
         }
+        return s
+    }
+    if name == "multi_over" || name == "multi_detail" {
+        let s = State.new(seed)
+        s.open_setup()
+        let a0 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .AddPlayer, move a0)
+        let a1 = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .AddPlayer, move a1)
+        s.players[0].name = "Alice"
+        s.players[1].name = "Bob"
+        s.players[2].name = "Cara"
+        s.players[3].name = "Dan"
+        let start = ui.Cmds.new<Msg>()
+        let _ = on(mut s, .StartMultiGame, move start)
+        s.players[0].sets = 7i64
+        s.players[0].found.push(demo_found(0u8, 1u8, 2u8, SCORE_CLEAN))
+        s.players[0].found.push(demo_found(0u8, 3u8, 6u8, SCORE_CLEAN))
+        s.players[0].found.push(demo_found(0u8, 9u8, 18u8, SCORE_CLEAN))
+        s.players[0].found.push(demo_found(1u8, 10u8, 19u8, SCORE_ONE_HINT))
+        s.players[1].sets = 4i64
+        s.players[1].found.push(demo_found(0u8, 27u8, 54u8, SCORE_CLEAN))
+        s.players[1].found.push(demo_found(2u8, 13u8, 24u8, SCORE_CLEAN))
+        s.players[1].found.push(demo_found(3u8, 12u8, 21u8, SCORE_MANY_HINTS))
+        s.players[2].sets = 4i64
+        s.players[2].found.push(demo_found(4u8, 14u8, 21u8, SCORE_CLEAN))
+        s.players[2].found.push(demo_found(5u8, 16u8, 24u8, SCORE_CLEAN))
+        s.players[2].found.push(demo_found(6u8, 15u8, 20u8, SCORE_MANY_HINTS))
+        s.players[3].sets = 0i64
+        s.players[3].found.push(demo_found(7u8, 17u8, 23u8, SCORE_CLEAN))
+        s.players[3].found.push(demo_found(8u8, 12u8, 25u8, SCORE_MANY_HINTS))
+        s.players[3].mistakes = 1u64
+        s.game.phase = setgame.Phase.Finished
+        s.end_reason = END_DECK
+        s.game.sets = 17u64
+        s.game.mistakes = 1u64
+        s.game.hints = 1u64
+        s.elapsed_ns = 161_000_000_000u64
+        s.clock_secs = 161u64
+        s.clock_prev_secs = 161u64
+        if name == "multi_detail" { s.result_player = 0i64 }
         return s
     }
     if name == "setup" || name == "multi" || name == "who" || name == "who_wrong" || name == "wrong" {
