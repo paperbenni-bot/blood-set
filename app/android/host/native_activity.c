@@ -167,6 +167,9 @@ typedef struct BloodAndroidHost {
     uint64_t                    tap_keyboard_dismiss_seq;
     // Set solely around the EV_UP dispatch after a sideways slide; consumed in blood_android_dispatch_pinned.
     bool                        tap_was_sliding;
+    // True while the Java ImeBridge hidden EditText owns the focused Blood field.
+    // Text-editing key events are left for Android to dispatch to that EditText.
+    bool                        ime_bridge_active;
     // BLOOD_ANDROID_REQ_HANDLED from the latest BLOOD_ANDROID_EV_KEY.
     bool                        key_handled;
     // The app used the current Back press, so its repeats and UP stay away from Android too.
@@ -1177,6 +1180,18 @@ BLOOD_ANDROID_EXPORT uint64_t blood_android_ime_show(
     pthread_mutex_unlock(&g_ime_mu);
     bool ok = blood_android_ime_call(
         host->activity, "show", "(Landroid/content/Context;[B)V", text, (size_t)len, true);
+    host->ime_bridge_active = ok;
+    (void)blood_android_unpin(host);
+    return ok ? 1uLL : 0uLL;
+}
+
+// Re-open the keyboard for the still-focused hidden EditText without reseeding or
+// restarting its input session.
+BLOOD_ANDROID_EXPORT uint64_t blood_android_ime_resume(uint64_t handle) {
+    BloodAndroidHost *host = blood_android_borrow_lookup_pinned(handle);
+    if (host == NULL) return 0uLL;
+    bool ok = blood_android_ime_call(
+        host->activity, "resume", "(Landroid/content/Context;)V", NULL, 0u, false);
     (void)blood_android_unpin(host);
     return ok ? 1uLL : 0uLL;
 }
@@ -1186,6 +1201,7 @@ BLOOD_ANDROID_EXPORT uint64_t blood_android_ime_hide(uint64_t handle) {
     if (host == NULL) return 0uLL;
     bool ok = blood_android_ime_call(
         host->activity, "hide", "(Landroid/content/Context;)V", NULL, 0u, false);
+    host->ime_bridge_active = false;
     (void)blood_android_unpin(host);
     return ok ? 1uLL : 0uLL;
 }
@@ -2496,6 +2512,15 @@ static int blood_android_handle_key(BloodAndroidHost *host, const AInputEvent *e
 
     int32_t key_code = AKeyEvent_getKeyCode(ev);
     int32_t base = blood_android_base_character(key_code);
+    if (host->ime_bridge_active &&
+        (base != 0 || key_code == AKEYCODE_DEL || key_code == AKEYCODE_FORWARD_DEL)) {
+        // While the Java ImeBridge hidden EditText owns the focused Blood field, text
+        // keys (including IME-sent Backspace/characters routed through the native input
+        // queue) must edit that one editor. Returning 0 lets ViewRootImpl dispatch the
+        // event to the focused EditText, whose TextWatcher streams the full text back;
+        // editing Blood's mirrored field as well would desync the two copies.
+        return 0;
+    }
     if (base != 0) {
         return blood_android_handle_character_key(host, ev, kind, base);
     }

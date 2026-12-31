@@ -591,3 +591,29 @@ test "IME bridge player-name updates apply UTF-8 bytes" {
     setui.set_player_name(mut st, 9999u64, std.bytes.of_str("Nobody"))
     assert st.players[1].name == "Player 2"
 }
+
+test "IME bridge score-name updates apply to finished solo games in both modes" {
+    let st = setui.State.new(11u64)
+    st.open_options(setui.MODE_FULL)
+    let c0 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .SetLimit { kind: setui.LIMIT_TIME, value: setui.LIMIT_TIME_2_MIN }, move c0)
+    let c1 = ui.Cmds.new<setui.Msg>()
+    let _ = setui.on(mut st, .StartMode(setui.MODE_FULL), move c1)
+    // Bridge edits are ignored while the round is still running.
+    setui.set_score_name(mut st, std.bytes.of_str("Early"))
+    assert st.score_name == "Player"
+    st.game.phase = setgame.Phase.Finished
+    st.game.sets = 3u64
+    setui.set_score_name(mut st, std.bytes.of_str("Bob"))
+    assert st.score_name == "Bob"
+    st.score_saved = true
+    setui.set_score_name(mut st, std.bytes.of_str("Saved"))
+    assert st.score_name == "Bob"
+    st.score_saved = false
+    st.mode = setui.MODE_MULTI
+    setui.set_score_name(mut st, std.bytes.of_str("Team"))
+    assert st.score_name == "Bob"
+    st.mode = setui.MODE_FIND_THIRD
+    setui.set_score_name(mut st, std.bytes.of_str("Ada"))
+    assert st.score_name == "Ada"
+}

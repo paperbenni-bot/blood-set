@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.14.0"
+pub const APP_VERSION: str = "0.14.1"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -379,7 +379,7 @@ fn start_multi(mut s: State, seed: u64) {
     reset(mut s, seed)
 }
 
-/// Update the Find-the-third score name from UTF-8 bytes (used by the Android IME bridge).
+/// Update the solo game-over score name from UTF-8 bytes (used by the Android IME bridge).
 pub fn set_score_name(mut s: State, bytes: [u8]) {
     let value = std.text.from_utf8_slice(bytes) ?? ""
     if value.len() > 64u64 { return }

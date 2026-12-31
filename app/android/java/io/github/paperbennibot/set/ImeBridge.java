@@ -38,6 +38,8 @@ public final class ImeBridge {
     private static EditText editor;
     private static boolean seeding = false;
     private static boolean syncing = false;
+    private static int nativeDepth = 0;
+    private static boolean emitPosted = false;
     private static String lastText = "";
     private static int lastStart = 0;
     private static int lastEnd = 0;
@@ -73,8 +75,28 @@ public final class ImeBridge {
         lastEnd = Math.max(0, editor.getSelectionEnd());
     }
 
+    private static void postEmit() {
+        if (editor == null || emitPosted) return;
+        emitPosted = true;
+        boolean posted = editor.post(new Runnable() {
+            @Override
+            public void run() {
+                emitPosted = false;
+                emit();
+            }
+        });
+        if (!posted) emitPosted = false;
+    }
+
     private static void emit() {
         if (editor == null || seeding || syncing) return;
+        if (nativeDepth > 0) {
+            // Never call nativeEdit re-entrantly while native is inside show/select/
+            // hide/resume (the host is mid-dispatch and would drop the event). Deliver
+            // the snapshot on the next main-loop turn instead.
+            postEmit();
+            return;
+        }
         try {
             String text = editor.getText().toString();
             int len = text.length();
@@ -128,12 +150,13 @@ public final class ImeBridge {
         editor = edit;
     }
 
-    /** Show the IME seeded with the currently focused field's UTF-8 text. */
+    /** Start a new focus session: seed the hidden editor with Blood's UTF-8 text. */
     public static void show(Context context, byte[] initialBytes) {
+        if (!(context instanceof Activity)) {
+            return;
+        }
+        nativeDepth++;
         try {
-            if (!(context instanceof Activity)) {
-                return;
-            }
             ensureEditor(context);
             Activity activity = (Activity) context;
             ViewGroup root = (ViewGroup) activity.getWindow().getDecorView();
@@ -149,9 +172,9 @@ public final class ImeBridge {
                 if (!text.contentEquals(editor.getText())) {
                     editor.setText(text);
                 }
-                if (editor.getSelectionStart() < 0 || editor.getSelectionEnd() < 0) {
-                    editor.setSelection(editor.getText().length());
-                }
+                // A fresh focus starts at the end; Blood pushes the tapped caret on the
+                // next frame when it differs.
+                editor.setSelection(editor.getText().length());
             } finally {
                 seeding = false;
             }
@@ -165,14 +188,43 @@ public final class ImeBridge {
                 imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
             }
         } catch (Throwable ignored) {
+        } finally {
+            nativeDepth--;
+        }
+    }
+
+    /** Re-open the keyboard for the still-focused field without reseeding or restarting it. */
+    public static void resume(Context context) {
+        if (!(context instanceof Activity) || editor == null) {
+            return;
+        }
+        nativeDepth++;
+        try {
+            Activity activity = (Activity) context;
+            if (editor.getVisibility() != View.VISIBLE) {
+                editor.setVisibility(View.VISIBLE);
+            }
+            if (!editor.isFocused()) {
+                editor.requestFocus();
+            }
+            InputMethodManager imm =
+                    (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            nativeDepth--;
         }
     }
 
     /** Move the hidden editor's selection to match Blood's caret (UTF-16 units). */
     public static void select(Context context, int start, int end) {
+        nativeDepth++;
         try {
             if (editor == null) return;
-            int len = editor.getText().length();
+            String before = editor.getText().toString();
+            int len = before.length();
             int s = Math.max(0, Math.min(start, len));
             int e = Math.max(0, Math.min(end, len));
             if (editor.getSelectionStart() == s && editor.getSelectionEnd() == e) return;
@@ -182,17 +234,26 @@ public final class ImeBridge {
             } finally {
                 syncing = false;
             }
-            remember();
+            if (!editor.getText().toString().equals(before)) {
+                // The IME changed the text while we moved the caret: let a deferred
+                // emit deliver the real snapshot instead of caching it as synced.
+                postEmit();
+            } else {
+                remember();
+            }
         } catch (Throwable ignored) {
+        } finally {
+            nativeDepth--;
         }
     }
 
     /** Hide the IME and release the hidden editor's focus. */
     public static void hide(Context context) {
+        if (!(context instanceof Activity)) {
+            return;
+        }
+        nativeDepth++;
         try {
-            if (!(context instanceof Activity)) {
-                return;
-            }
             Activity activity = (Activity) context;
             InputMethodManager imm =
                     (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -201,10 +262,17 @@ public final class ImeBridge {
                         activity.getWindow().getDecorView().getWindowToken(), 0);
             }
             if (editor != null) {
-                editor.clearFocus();
-                editor.setVisibility(View.GONE);
+                seeding = true;
+                try {
+                    editor.clearFocus();
+                    editor.setVisibility(View.GONE);
+                } finally {
+                    seeding = false;
+                }
             }
         } catch (Throwable ignored) {
+        } finally {
+            nativeDepth--;
         }
     }
 }

@@ -45,33 +45,46 @@ checked in.
 
 - event kind `BLOOD_ANDROID_EV_IME_TEXT 202u`: full UTF-8 text payload plus the hidden
   editor's UTF-16 selection in `a` (anchor) and `b` (caret).
-- `blood_android_ime_show(handle, text, len)`, `blood_android_ime_hide(handle)`,
-  `blood_android_ime_select(handle, start, end)` (Blood caret -> hidden editor) and
-  `blood_android_ime_edit(env, byte_array, start, end)` (Java -> Blood event 202) wired
-  through the `AndroidImeHost` extern service. `show` caches the host frame token so the
-  Java main-thread callback can dispatch event 202 through `blood_android_dispatch_pinned`.
+- `blood_android_ime_show(handle, text, len)`, `blood_android_ime_resume(handle)`,
+  `blood_android_ime_hide(handle)`, `blood_android_ime_select(handle, start, end)`
+  (Blood caret -> hidden editor) and `blood_android_ime_edit(env, byte_array, start, end)`
+  (Java -> Blood event 202) wired through the `AndroidImeHost` extern service. `show`
+  caches the host frame token so the Java main-thread callback can dispatch event 202
+  through `blood_android_dispatch_pinned`. While the bridge is active the host leaves
+  text-editing keys (characters, space, Backspace, forward delete) unhandled so
+  `ViewRootImpl` dispatches them to the focused hidden `EditText` instead of also editing
+  Blood's mirrored field; otherwise IME-sent delete keys or hardware keys would desync the
+  two copies and typing could resurrect previously deleted text.
 - The exported Blood JNI wrapper
   `Java_io_github_paperbennibot_set_ImeBridge_nativeEdit(env, cls, byte_array, start, end)`
   (listed in `app/package.blood` `ffi.symbols` so the cdylib version script exports it).
 
 `ImeBridge.java` attaches a 1×1 transparent `BridgeEditText` (an `EditText` subclass) to
-the activity decor on first focus, seeds it with the focused field's current UTF-8 text,
-and calls `InputMethodManager.showSoftInput` on it. Its `TextWatcher` and
-`onSelectionChanged` send the full text plus UTF-16 selection through `nativeEdit` when
-the snapshot actually changed (seeding/syncing guarded so programmatic updates do not
-echo); this carries space-bar cursor slides and selection changes back to Blood.
-`select()` moves the hidden editor's selection without echoing. `hide()` clears focus and
-hides the IME.
+the activity decor on first focus. `show()` starts a new editing session: it seeds the
+field's UTF-8 text and end selection, requests focus, restarts input and opens the
+keyboard. Its `TextWatcher` and `onSelectionChanged` send the full text plus UTF-16
+selection through `nativeEdit` when the snapshot actually changed (seeding/syncing
+guarded so programmatic updates do not echo); callbacks raised while native is inside
+`show`/`resume`/`select`/`hide` are posted to the next main-loop turn instead of calling
+back re-entrantly (where the host would drop them). This carries typing, composition,
+space-bar cursor slides and selection changes back to Blood. `resume()` only reopens the
+keyboard for the still-focused field after Back hid it, without reseeding text,
+changing selection or calling `restartInput`; `select()` moves the hidden editor's
+selection without echoing; `hide()` clears focus and hides the IME.
 
-`app/main.blood` tracks the focused field: player-name fields in setup and the
-Find-the-third leaderboard name field on the game-over panel. `EV_IME_TEXT` updates the
-name (`setui.set_player_name` / `setui.set_score_name`) and queues the incoming selection;
+`app/main.blood` tracks the focused field: player-name fields in setup and the solo
+leaderboard name field on the game-over panel in both Find the third and Full game. When
+a field gains focus, Blood seeds the hidden editor once and from then on treats it as the
+text owner while focused; a later tap only calls `resume()`, never re-seeding from
+Blood's copy or restarting the IME. `EV_IME_TEXT` updates the name
+(`setui.set_player_name` / `setui.set_score_name`) and queues the incoming selection;
 on the next frame Blood applies it with `ui.ios.EV_SELECT` (UTF-16 offsets against the
-newly laid out field), and normally pushes its shown `ime_cursor` selection back with
-`AndroidImeHost.select` so tapping inside a field also moves the editor caret. The
-player-name and score-name field styles use explicit vertical padding so Blood's drawn
-caret is text-height instead of the full 42 pt field height. `AndroidManifest.xml` sets
-`windowSoftInputMode="adjustResize"`.
+newly laid out field) and records the editor's sorted selection bounds so its shown
+`ime_cursor` does not push a redundant `AndroidImeHost.select` back into a composing
+IME. When Blood's own tap/gesture changes the caret, the shown selection differs and is
+pushed with `select` as before. The player-name and score-name field styles use explicit
+vertical padding so Blood's drawn caret is text-height instead of the full 42 pt field
+height. `AndroidManifest.xml` sets `windowSoftInputMode="adjustResize"`.
 
 ## Local profile store (internal storage <-> Blood)
 
