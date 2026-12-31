@@ -13,7 +13,8 @@ pub struct Profile {
     pub multi_limit_kind: u64 = LIMIT_CARDS
     pub multi_limit_value: u64 = FULL_CARDS_81
     /// 1 = old whole-point timed scores; 2 = half-point timed scores with score-first
-    /// count boards; 3 = half-point timed scores with count boards ranked by adjusted time.
+    /// count boards; 3 = half-point timed scores, adjusted-time count boards and
+    /// mode-keyed Full game boards (older boards without a mode load as Find the third).
     pub score_scale: u64 = 1u64
 }
 

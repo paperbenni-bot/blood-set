@@ -28,7 +28,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
             ScoreEntry { name: "Liv", score: 20u64, misses: 2u64, hints: 0u64, time_ns: 136_000_000_000u64 },
         ]
         for i in 0..rows.len() {
-            let _ = s.leaderboard.add(LIMIT_CARDS, THIRD_PUZZLES_20, rows[i].clone())
+            let _ = s.leaderboard.add(MODE_FIND_THIRD, LIMIT_CARDS, THIRD_PUZZLES_20, rows[i].clone())
         }
         let timed: [ScoreEntry; 3] = [
             ScoreEntry { name: "Mika", score: 24u64, misses: 0u64, hints: 1u64, time_ns: 300_000_000_000u64 },
@@ -36,7 +36,7 @@ pub fn demo_state(seed: u64, name: str) -> State {
             ScoreEntry { name: "Zoë", score: 18u64, misses: 2u64, hints: 3u64, time_ns: 300_000_000_000u64 },
         ]
         for i in 0..timed.len() {
-            let _ = s.leaderboard.add(LIMIT_TIME, LIMIT_TIME_5_MIN, timed[i].clone())
+            let _ = s.leaderboard.add(MODE_FIND_THIRD, LIMIT_TIME, LIMIT_TIME_5_MIN, timed[i].clone())
         }
         s.score_name = "Alice"
         s.leaderboard_kind = LIMIT_CARDS

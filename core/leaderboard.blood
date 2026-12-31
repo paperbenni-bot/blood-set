@@ -1,7 +1,7 @@
-/// Local Find-the-third leaderboards, one top 10 per round-length format.
-/// Timed boards rank by score (half-points) descending, then fewer misses, fewer hints
-/// and faster time. Count boards are time races: adjusted finish time ascending, then
-/// fewer misses, then fewer hints.
+/// Local top-10 leaderboards for the solo modes, one board per mode and round-length
+/// format. Timed boards rank by score (half-points) descending, then fewer misses, fewer
+/// hints and faster time. Count boards rank by finish time ascending, then fewer misses,
+/// fewer hints and higher score.
 namespace setui
 
 pub const LEADERBOARD_MAX: u64 = 10u64
@@ -9,13 +9,14 @@ pub const LEADERBOARD_MAX: u64 = 10u64
 @derive(Eq, std.Json)
 pub struct ScoreEntry {
     pub name: str = ""
-    /// Timed boards: score in half-points (1.0 point = 2). Count boards: puzzles solved.
+    /// Timed boards and Full game boards: points in half-points (1.0 point = 2).
+    /// Find-the-third count boards: puzzles solved.
     pub score: u64 = 0u64
     pub misses: u64 = 0u64
     /// Hints used during the round; breaks ties after misses.
     pub hints: u64 = 0u64
     /// Timed boards: elapsed round time (normally the time limit). Count boards: finish
-    /// time including mistake and hint time penalties.
+    /// time (Find-the-third includes mistake/hint penalties; Full game is raw elapsed).
     pub time_ns: u64 = 0u64
 }
 
@@ -33,15 +34,18 @@ pub fn ScoreEntry.ahead_of(a: ScoreEntry, b: ScoreEntry, kind: u64) -> bool {
     a.time_ns < b.time_ns
 }
 
-/// One leaderboard for a specific round-length format (`kind` + `value`).
+/// One leaderboard for a mode and round-length format (`mode` + `kind` + `value`).
 @derive(std.Json)
 pub struct ScoreBoard {
+    /// Mode this board belongs to (`MODE_FIND_THIRD`, `MODE_FULL`). Boards saved before
+    /// this field existed decode as Find-the-third boards.
+    pub mode: u64 = MODE_FIND_THIRD
     pub kind: u64 = LIMIT_CARDS
     pub value: u64 = THIRD_PUZZLES_20
     pub entries: Vec<ScoreEntry> = []
 }
 
-/// All local leaderboards, keyed by their format. Empty boards are not stored.
+/// All local leaderboards, keyed by their mode and format. Empty boards are not stored.
 @derive(std.Json)
 pub struct Leaderboard {
     pub boards: Vec<ScoreBoard> = []
@@ -83,40 +87,40 @@ fn ScoreBoard.insert_entry(mut b: ScoreBoard, entry: ScoreEntry) -> u64 {
     rank
 }
 
-/// The board for `(kind, value)`, or an empty board when no score was saved yet.
-pub fn Leaderboard.board(lb: Leaderboard, kind: u64, value: u64) -> ScoreBoard {
+/// The board for `(mode, kind, value)`, or an empty board when no score was saved yet.
+pub fn Leaderboard.board(lb: Leaderboard, mode: u64, kind: u64, value: u64) -> ScoreBoard {
     for i in 0..lb.boards.len() {
-        if lb.boards[i].kind == kind && lb.boards[i].value == value {
+        if lb.boards[i].mode == mode && lb.boards[i].kind == kind && lb.boards[i].value == value {
             return lb.boards[i].clone()
         }
     }
-    ScoreBoard { kind, value, entries: [] }
+    ScoreBoard { mode, kind, value, entries: [] }
 }
 
-/// Zero-based position `entry` would occupy on the board for `(kind, value)`.
-pub fn Leaderboard.rank_for(lb: Leaderboard, kind: u64, value: u64, entry: ScoreEntry) -> u64 {
-    lb.board(kind, value).rank_entry(entry)
+/// Zero-based position `entry` would occupy on the board for `(mode, kind, value)`.
+pub fn Leaderboard.rank_for(lb: Leaderboard, mode: u64, kind: u64, value: u64, entry: ScoreEntry) -> u64 {
+    lb.board(mode, kind, value).rank_entry(entry)
 }
 
 /// A timed entry qualifies with a positive score; a count entry needs a positive finish
 /// time. Either must rank in that board's top 10.
-pub fn Leaderboard.qualifies(lb: Leaderboard, kind: u64, value: u64, entry: ScoreEntry) -> bool {
-    lb.board(kind, value).qualifies_entry(entry)
+pub fn Leaderboard.qualifies(lb: Leaderboard, mode: u64, kind: u64, value: u64, entry: ScoreEntry) -> bool {
+    lb.board(mode, kind, value).qualifies_entry(entry)
 }
 
-/// Insert `entry` into the board for `(kind, value)`, trimming that board to 10.
+/// Insert `entry` into the board for `(mode, kind, value)`, trimming that board to 10.
 /// Returns its zero-based rank or `LEADERBOARD_MAX` when it did not make that board.
-pub fn Leaderboard.add(mut lb: Leaderboard, kind: u64, value: u64, entry: ScoreEntry) -> u64 {
-    let rank = lb.rank_for(kind, value, entry)
+pub fn Leaderboard.add(mut lb: Leaderboard, mode: u64, kind: u64, value: u64, entry: ScoreEntry) -> u64 {
+    let rank = lb.rank_for(mode, kind, value, entry)
     if rank >= LEADERBOARD_MAX { return LEADERBOARD_MAX }
     let found: i64 = -1i64
     for i in 0..lb.boards.len() {
-        if lb.boards[i].kind == kind && lb.boards[i].value == value {
+        if lb.boards[i].mode == mode && lb.boards[i].kind == kind && lb.boards[i].value == value {
             found = i.to_i64()
         }
     }
     if found < 0i64 {
-        lb.boards.push(ScoreBoard { kind, value, entries: [] })
+        lb.boards.push(ScoreBoard { mode, kind, value, entries: [] })
     }
     let at = if found < 0i64 { lb.boards.len() - 1u64 } else { found.to_u64() }
     let _ = lb.boards[at].insert_entry(entry)

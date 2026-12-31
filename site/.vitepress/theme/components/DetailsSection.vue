@@ -36,10 +36,10 @@
             </svg>
           </div>
           <div>
-            <h3>A top 10 per round length</h3>
+            <h3>A top 10 per mode and round</h3>
             <p>
-              Six local boards: 2, 5 and 10-minute score chases, plus 10, 20 and 30-puzzle
-              time races. Timed boards reward points; puzzle-count boards rank adjusted time.
+              Twelve local boards for Find the third and Full game: 2, 5 and 10-minute score
+              chases, plus 10/20/30-puzzle and 27/54/81-card time races.
             </p>
           </div>
         </article>

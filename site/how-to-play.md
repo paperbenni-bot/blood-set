@@ -55,10 +55,11 @@ Pass-and-play for **2 to 6 players** on one shared table. Whoever spots a set ta
 
 ## Leaderboards
 
-Find the third has a separate local top 10 for every round length:
+Solo **Full game** and **Find the third** each have a separate local top 10 for every round length:
 
-- **Timed formats** rank by points, then fewer misses, fewer hints and faster time.
-- **Puzzle-count formats** rank by adjusted finish time, then fewer misses, then fewer hints.
+- **Timed formats** (both modes) rank by points, then fewer misses, fewer hints and faster time.
+- **Find-the-third puzzle-count formats** rank by adjusted finish time (wrong answers add 5 seconds, hints add 3 seconds), then fewer misses, then fewer hints.
+- **Full game card-limited formats** (27, 54 or 81 cards) rank by raw finish time, then fewer misses, fewer hints and score. Ending the deck early with stranded cards is allowed and can win.
 
 Scores and preferences stay on your device. On Android the profile lives in the app's private storage; on Linux it is in `~/.cache/set-practice/profile.json`. There is no account and no network needed to play. The optional updater checks GitHub releases when you ask it to (or at startup).
 

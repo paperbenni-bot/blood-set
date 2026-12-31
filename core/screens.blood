@@ -17,7 +17,16 @@ fn format_picker(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     }
     let row_label_st = v.style(text_style(row_label_font, quiet))
     let heading_st = v.style(text_style(font(15.0, ui.FACE_BOLD), ink))
+    let mode = s.leaderboard_mode
+    let count_label = if mode == MODE_FIND_THIRD { "Puzzles" } else { "Cards" }
     v.col("format", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.row("mode_row", ui.Box { w: .Fill, h: .Fixed(36.0), gap: 6.0, align: .Center }) { mut v =>
+            v.col("mode_l", ui.Box { w: .Fixed(56.0), h: .Fill, align: .Start, justify: .Center }) { mut v =>
+                v.text("l", "Mode", row_label_st)
+            }
+            limit_chip(mut v, "mode_third", "Find the third", mode == MODE_FIND_THIRD, Msg.SelectLeaderboardMode(MODE_FIND_THIRD))
+            limit_chip(mut v, "mode_full", "Full game", mode == MODE_FULL, Msg.SelectLeaderboardMode(MODE_FULL))
+        }
         v.text("label", "Round length", heading_st)
         let times = time_choices()
         v.row("time_row", ui.Box { w: .Fill, h: .Fixed(36.0), gap: 6.0, align: .Center }) { mut v =>
@@ -29,14 +38,14 @@ fn format_picker(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                 limit_chip(mut v, "time_$secs", time_choice_label(secs), selected, Msg.SelectLeaderboard { kind: LIMIT_TIME, value: secs })
             }
         }
-        let counts = count_choices(MODE_FIND_THIRD)
+        let counts = count_choices(mode)
         v.row("count_row", ui.Box { w: .Fill, h: .Fixed(36.0), gap: 6.0, align: .Center }) { mut v =>
             v.col("count_l", ui.Box { w: .Fixed(56.0), h: .Fill, align: .Start, justify: .Center }) { mut v =>
-                v.text("l", "Puzzles", row_label_st)
+                v.text("l", count_label, row_label_st)
             }
             for amount in counts {
                 let selected = s.leaderboard_kind == LIMIT_CARDS && s.leaderboard_value == amount
-                limit_chip(mut v, "count_$amount", count_choice_label(MODE_FIND_THIRD, amount), selected, Msg.SelectLeaderboard { kind: LIMIT_CARDS, value: amount })
+                limit_chip(mut v, "count_$amount", count_choice_label(mode, amount), selected, Msg.SelectLeaderboard { kind: LIMIT_CARDS, value: amount })
             }
         }
     }
@@ -54,7 +63,7 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
     let small_label = v.style(text_style(small_font, quiet))
     let empty_title = v.style(text_style(font_center(16.0, ui.FACE_BOLD), ink))
     let empty_detail = v.style(text_style(font_center(12.5, ui.FACE_MEDIUM), quiet))
-    let board = s.leaderboard.board(s.leaderboard_kind, s.leaderboard_value)
+    let board = s.leaderboard.board(s.leaderboard_mode, s.leaderboard_kind, s.leaderboard_value)
     let entries = board.entries
     let count_board = s.leaderboard_kind == LIMIT_CARDS
     let empty_desc = if count_board { "Finish a round with this format to set a time." } else { "Finish a round with this format to set a score." }
@@ -80,7 +89,11 @@ pub fn leaderboard_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: u
                     let rank_color = if i == 0u64 { col_gold() } else { ink }
                     let rank_st = v.style(text_style(font_center(15.0, ui.FACE_BOLD), rank_color))
                     let meta_text = if count_board {
-                        "${misses_text(e.misses)} · ${hints_text(e.hints)}"
+                        if s.leaderboard_mode == MODE_FULL {
+                            "${points_text_u(e.score)} · ${misses_text(e.misses)} · ${hints_text(e.hints)}"
+                        } else {
+                            "${misses_text(e.misses)} · ${hints_text(e.hints)}"
+                        }
                     } else {
                         "${points_text_u(e.score)} · ${misses_text(e.misses)} · ${hints_text(e.hints)}"
                     }
@@ -202,15 +215,13 @@ pub fn options_screen(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Co
         v.row("header", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center }) { mut v =>
             back_button(mut v, s)
             v.text_box("title", title_text, .Fill, .Hug, title_st)
-            if is_third {
-                v.row("scores", ui.Box {
-                    w: .Hug, h: .Fixed(34.0), style: scores_box, align: .Center, justify: .Center,
-                    gap: 6.0, pad: ui.Insets.xy(11.0, 0.0)
-                }) { mut v =>
-                    v.on_click(Msg.OpenLeaderboard)
-                    v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_TROPHY))
-                    v.text("l", "Top 10", scores_label)
-                }
+            v.row("scores", ui.Box {
+                w: .Hug, h: .Fixed(34.0), style: scores_box, align: .Center, justify: .Center,
+                gap: 6.0, pad: ui.Insets.xy(11.0, 0.0)
+            }) { mut v =>
+                v.on_click(Msg.OpenLeaderboard)
+                v.image("icon", ui.Size { w: 15.0, h: 15.0 }, s.icon_image(ICON_TROPHY))
+                v.text("l", "Top 10", scores_label)
             }
         }
         length_picker(mut v, s, ink, quiet)

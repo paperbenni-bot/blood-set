@@ -3,7 +3,7 @@ namespace setui
 
 /// Kept in sync with the Android manifest and release tags; Linux uses it to tell
 /// whether the latest GitHub release is newer than this build.
-pub const APP_VERSION: str = "0.13.0"
+pub const APP_VERSION: str = "0.14.0"
 
 pub const APP_URL: str = "https://paperbenni-bot.github.io/blood-set/"
 
@@ -114,6 +114,7 @@ pub enum Msg {
     PollUpdate(u64)
     OpenLeaderboard
     SelectLeaderboard { kind: u64, value: u64 }
+    SelectLeaderboardMode(u64)
     SetScoreName { value: str }
     SaveScore
 }
@@ -173,13 +174,14 @@ pub struct State {
     pub penalty_value: u64 = 0u64
     pub penalty_start_ns: u64 = 0u64
     pub penalty_no: u64 = 0u64
-    /// Local Find-the-third top-10 boards, split by round-length format.
+    /// Local top-10 boards for solo modes, keyed by mode and round-length format.
     pub leaderboard: Leaderboard = Leaderboard {}
-    /// Format currently shown on the leaderboard screen.
+    /// Mode and format currently shown on the leaderboard screen.
+    pub leaderboard_mode: u64 = MODE_FIND_THIRD
     pub leaderboard_kind: u64 = LIMIT_CARDS
     pub leaderboard_value: u64 = THIRD_PUZZLES_20
     pub score_name: str = "Player"
-    /// Format and result of the finished Find-the-third round awaiting a score decision.
+    /// Format and result of the finished solo round awaiting a score decision.
     pub score_kind: u64 = LIMIT_CARDS
     pub score_value: u64 = THIRD_PUZZLES_20
     pub score_qualifies: bool = false
@@ -316,14 +318,15 @@ pub fn State.open_options(mut s: State, mode: u64) {
     s.attribution_mistake = false
 }
 
-pub fn State.open_leaderboard(mut s: State, kind: u64, value: u64) {
+pub fn State.open_leaderboard(mut s: State, mode: u64, kind: u64, value: u64) {
     if s.screen != SCREEN_LEADERBOARD {
         s.nav_stack.push(s.screen)
         s.nav_reverse = false
     }
     s.screen = SCREEN_LEADERBOARD
     s.confirm = CONFIRM_NONE
-    if valid_limit(MODE_FIND_THIRD, kind, value) {
+    s.leaderboard_mode = if mode == MODE_FULL { MODE_FULL } else { MODE_FIND_THIRD }
+    if valid_limit(s.leaderboard_mode, kind, value) {
         s.leaderboard_kind = kind
         s.leaderboard_value = value
     }
@@ -380,7 +383,7 @@ fn start_multi(mut s: State, seed: u64) {
 pub fn set_score_name(mut s: State, bytes: [u8]) {
     let value = std.text.from_utf8_slice(bytes) ?? ""
     if value.len() > 64u64 { return }
-    if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD && s.game.phase == setgame.Phase.Finished
+    if s.screen == SCREEN_GAME && s.mode != MODE_MULTI && s.game.phase == setgame.Phase.Finished
         && !s.score_saved {
         s.score_name = "${value}"
     }

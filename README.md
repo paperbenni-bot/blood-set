@@ -4,8 +4,9 @@ The card game **Set** for Android and Linux, written in [Blood](https://github.c
 
 Find three cards on which every attribute — shape, colour, shading and count — is either
 the same on all three cards or different on all three. This is the full card game: pick a
-time or card limit, play solo or pass-and-play with up to six players, race a saved
-Find-the-third top 10, and get progressive hints when you are stuck.
+time or card limit, play solo or pass-and-play with up to six players, chase local top 10
+leaderboards in solo Full game or Find the third, and get progressive hints when you are
+stuck.
 
 **Download:** [Android APK](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk)
 · [Linux x86_64 binary](https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice-linux-x86_64)
@@ -13,7 +14,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
 · [Continuous build from `main`](https://github.com/paperbenni-bot/blood-set/releases/tag/continuous)
 · [Website & downloads (GitHub Pages)](https://paperbenni-bot.github.io/blood-set/)
 
-> Status: v0.13.0. The game rules and UI are covered by 57 host tests (`blood test`), CI
+> Status: v0.14.0. The game rules and UI are covered by 58 host tests (`blood test`), CI
 > builds and publishes the Android APK and Linux binary, and deploys the VitePress website. The
 > Android UI was verified on a physical phone in v0.1.1/v0.1.2; the v0.2.0+ updater path
 > (Android Java shim, PackageInstaller) compiles and packages in CI but has not been
@@ -26,7 +27,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
   &nbsp;
   <img src="screenshots/options.png" width="30%" alt="Game options: choose a time limit or card/puzzle count before starting">
   &nbsp;
-  <img src="screenshots/leaderboard.png" width="30%" alt="Saved Find-the-third top 10 leaderboard">
+  <img src="screenshots/leaderboard.png" width="30%" alt="Saved top 10 leaderboards with mode tabs for Find the third and Full game">
 </p>
 <p align="center">
   <img src="screenshots/game.png" width="23%" alt="Full game: compact stats bar with separators, deck board">
@@ -49,7 +50,7 @@ Find-the-third top 10, and get progressive hints when you are stuck.
   &nbsp;
   <img src="screenshots/confirm.png" width="23%" alt="New Game confirmation popup">
   &nbsp;
-  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with the final stats">
+  <img src="screenshots/game-over.png" width="23%" alt="Game over panel with final stats, Leaderboard button and Play Again">
   &nbsp;
   <img src="screenshots/third-over.png" width="23%" alt="Find-the-third round over: top 10 name prompt and Leaderboard button">
 </p>
@@ -91,21 +92,25 @@ layout and drawing code that ships in the Android APK. The states are produced b
   thumb reach, while the brand stays at the top. It is a plain list with separators rather
   than a stack of boxed cards; hovering brightens the row text instead of painting a box,
   and holding a row fades it slightly instead of drawing an outline.
-- **Per-format Find-the-third top 10 leaderboards.** Each round-length format (2, 5 or
-  10 minutes; 10, 20 or 30 puzzles) has its own independent top 10, so timed and
-  puzzle-count results are never compared. Timed formats rank by score in half-points (a
-  clean find is 1 point, one hint 0.5, two or more hints 0) descending, then fewer
-  misses, fewer hints and a faster time. Puzzle-count formats are time races: every
-  finisher solves all puzzles, wrong answers add 5 seconds to the adjusted finish time
-  and a miss, each hint adds 3 seconds, and boards rank by adjusted finish time
-  ascending, then fewer misses, then fewer hints. A finished round enters its format's
-  top 10 when a timed score is above zero or a count round has a positive finish time;
-  the game-over panel then asks for a name, prefilled with the last name you used and
-  editable in the normal text field, then saves it with **Save**. Saved whole-point timed
-  boards from older versions are doubled to half-points on load, while old puzzle-count
-  boards are cleared because their times did not include these penalties. The leaderboard
-  screen has format chips and is reachable from home, the Find-the-third options screen
-  and the game-over panel; it opens on the round's format.
+- **Top 10 leaderboards for solo Full game and Find the third.** Boards are keyed by
+  mode and round-length format, so equal formats (for example 5 minutes) never collide
+  between modes. Find the third has six boards (2, 5 or 10 minutes; 10, 20 or 30
+  puzzles) and solo Full game has six more (2, 5 or 10 minutes; 27, 54 or 81 cards).
+  Timed formats in both modes rank by score in half-points (a clean find is 1 point, one
+  hint 0.5, two or more hints 0) descending, then fewer misses, fewer hints and faster
+  time. Count formats rank by finish time ascending, then fewer misses, fewer hints and
+  higher score: Find-the-third puzzle races use adjusted time (every finisher solves all
+  puzzles; wrong answers add 5 seconds, hints add 3 seconds), while Full game card-limited
+  boards use raw finish time, so ending the deck early with stranded cards is allowed and
+  can win. A finished solo round enters its format's top 10 when a timed score is above
+  zero or a count round has a positive finish time; the game-over panel then asks for a
+  name, prefilled with the last name you used and editable in the normal text field, then
+  saves it with **Save**. Saved whole-point timed boards from older versions are doubled
+  to half-points on load, while old puzzle-count boards were cleared when their penalty
+  rules changed; older boards without a mode load as Find-the-third boards. The
+  leaderboard screen has mode tabs (Find the third / Full game) and format chips, and is
+  reachable from home, either options screen and solo game-over panels; it opens on the
+  round's mode and format.
   Leaderboards, last score name and round-length preferences are persisted locally: on
   Android through the C host in the app's private internal storage (`profile.json`, no
   extra Java), on Linux in `$XDG_CACHE_HOME/set-practice/profile.json` (usually
@@ -228,7 +233,7 @@ layout and drawing code that ships in the Android APK. The states are produced b
   the status line and game-over panel fade/slide in; buttons and the update banner use
   spring transitions (reduced-motion settings snap geometry as usual).
 - **No dead ends.** A game-over panel shows why the round ended, the final stats, Play
-  Again, and — for Find the third — the top-10 name prompt and a Leaderboard button.
+  Again, and for solo modes the top-10 name prompt and a Leaderboard button.
 - **Safe areas on notched phones.** The Android host reports the status bar, display
   cutout and navigation bar insets to the app, which pads the header and footer so the
   title stays clear of a camera notch (and the buttons stay above the gesture bar).
@@ -290,10 +295,10 @@ the latest signed Android APK and Linux x86_64 binary, plus a machine-readable
 
 ```json
 {
-  "version": "0.13.0",
-  "versionCode": 17,
-  "tag": "v0.13.0",
-  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.13.0",
+  "version": "0.14.0",
+  "versionCode": 18,
+  "tag": "v0.14.0",
+  "release_url": "https://github.com/paperbenni-bot/blood-set/releases/tag/v0.14.0",
   "releases_url": "https://github.com/paperbenni-bot/blood-set/releases",
   "assets": {
     "android_apk": "https://github.com/paperbenni-bot/blood-set/releases/latest/download/set-practice.apk",
@@ -317,7 +322,7 @@ game targets Android and Linux.
 core/                    set_core — pure Blood, no FFI, host-testable
   game.blood             card encoding, set rule, deck, pick/hint/deal logic
   game_tests.blood       13 unit tests (rules, deck, random play-out, restarts, find-third)
-  leaderboard.blood      per-format top-10 ScoreBoard/Leaderboard ranking and insertion
+  leaderboard.blood      per-mode/format top-10 ScoreBoard/Leaderboard ranking and insertion
   state.blood            State, Msg, constructors, limits, timing/progress and navigation helpers
   update.blood           on(State, Msg, Cmds): picks, hints, timers, penalties, confirmations
   profile.blood          persisted Profile JSON encode/apply
@@ -334,7 +339,7 @@ core/                    set_core — pure Blood, no FFI, host-testable
   icon_masks.blood       generated by tools/icons: 14 base64 alpha masks (64×64)
   updater.blood          pure release-tag parsing and version comparison
   ui_tests.blood         22 core gameplay/rendering/clock/updater UI tests
-  mode_tests.blood       14 home/options/leaderboard/navigation/penalty/hint/transition tests
+  mode_tests.blood       15 home/options/leaderboard/navigation/penalty/hint/transition tests
   multiplayer_tests.blood 5 local multiplayer tests
   ui_test_support.blood  shared scene/tap/wrong-triple helpers for the UI test files
   updater_tests.blood    3 updater/version tests
@@ -487,7 +492,7 @@ is no WebAssembly build target in the workspace anymore.
 - **`android` job:** installs JDK 17, Android SDK `platforms;android-34` +
   `build-tools;35.0.0`, NDK r27c and the pinned Blood 0.0.28 release archive (checksum
   verified); runs `blood pkg fetch`, `blood check`, `blood lint` and `blood test`
-  (57 tests); builds `libset.so` + the Java host shims and packages the APK with
+  (58 tests); builds `libset.so` + the Java host shims and packages the APK with
   `scripts/build-apk.sh`; uploads the `set-practice-apk` artifact.
 - **`linux` job:** installs Clang 19, HarfBuzz and the other `ui` development packages,
   the wgpu-native v29 static archive, lavapipe and Blood 0.0.28; builds the single-file
@@ -506,7 +511,7 @@ Publishing:
 
 - **Push to `main`** updates the `continuous` prerelease with a fresh
   `set-practice.apk` and `set-practice-linux-x86_64`.
-- **Push a `v*` tag** (for example `v0.13.0`) creates a GitHub Release with both files
+- **Push a `v*` tag** (for example `v0.14.0`) creates a GitHub Release with both files
   attached and generated notes.
 
 Signing: the APK step uses Android keystore secrets `ANDROID_KEYSTORE_BASE64` (base64 of
@@ -542,7 +547,7 @@ and `apksigner`. It points `BLOOD_CC` at the NDK's
 ## Tests
 
 ```sh
-blood test     # 57 tests, all on the host, no Android tools or GPU needed
+blood test     # 58 tests, all on the host, no Android tools or GPU needed
 blood check
 blood lint     # 0 findings
 ```
@@ -558,9 +563,11 @@ game-over panel, checks the grid fit and safe-area padding, checks the generated
 SVGs, checks the update banner/install/dismiss flow and that selecting a card animates
 (`wants_frame_now()`), exercises the home menu, all modes, the find-the-third mistake/
 progressive-hint/correct flow, the round-length option screens and card/time limits, the
-Find-the-third top-10 prompt and saved time/score, per-format leaderboard isolation,
+Find-the-third top-10 prompt and saved time/score, solo Full game timed/card-limited
+leaderboard saving and mode tabs, per-mode and per-format leaderboard isolation,
 score-first timed vs time-first count ordering and schema migration (old count boards
-cleared), countdown clock and progress helpers, home version link and bottom-anchored
+cleared, legacy boards default to Find the third), countdown clock and progress helpers,
+home version link and bottom-anchored
 menu, the navigation stack back paths and directional slide/no-overlap transition, solo
 time/point penalties and penalty overlay, fixed-count Find-the-third time-race penalties
 and adjusted-time ranking, the full-game 1→2→3 card hint stages, hint devaluation/time

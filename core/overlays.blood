@@ -156,6 +156,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
     })
     let multi_line = v.style(text_style(font_center(12.5, ui.FACE_SEMIBOLD), quiet))
     let is_third = s.mode == MODE_FIND_THIRD
+    let solo_scored = s.mode != MODE_MULTI
     let leftover = s.game.board.len()
     let title_text = if s.end_reason == END_TIME {
         "Time's up!"
@@ -165,14 +166,12 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
         "All sets found!"
     }
     let count_third = is_third && limit_kind(s) == LIMIT_CARDS
-    let detail_text = if is_third {
-        if s.score_qualifies && s.score_saved {
-            "Saved as ${s.score_name} at #${s.score_rank + 1u64}."
-        } else if s.score_qualifies {
-            if count_third { "Top 10 time. Enter a name to save it." } else { "Top 10 score. Enter a name to save it." }
-        } else {
-            "Not in the top 10 for ${format_label(MODE_FIND_THIRD, s.score_kind, s.score_value)}."
-        }
+    let detail_text = if solo_scored && s.score_qualifies && s.score_saved {
+        "Saved as ${s.score_name} at #${s.score_rank + 1u64}."
+    } else if solo_scored && s.score_qualifies {
+        if s.score_kind == LIMIT_CARDS { "Top 10 time. Enter a name to save it." } else { "Top 10 score. Enter a name to save it." }
+    } else if is_third {
+        "Not in the top 10 for ${format_label(MODE_FIND_THIRD, s.score_kind, s.score_value)}."
     } else if s.end_reason == END_TIME {
         ""
     } else if leftover == 0u64 {
@@ -215,7 +214,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
             if s.mode == MODE_MULTI {
                 v.text_box("final", final_scores, .Fill, .Hug, multi_line)
             }
-            if is_third && s.score_qualifies && !s.score_saved {
+            if solo_scored && s.score_qualifies && !s.score_saved {
                 v.row("score_box", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.field(
                         "name",
@@ -232,7 +231,7 @@ pub fn game_over(mut v: ui.View<Msg>, s: State, ink: ui.Color, quiet: ui.Color) 
                     }
                 }
             }
-            if is_third {
+            if solo_scored {
                 v.row("actions", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 10.0 }) { mut v =>
                     v.row("again", ui.Box {
                         w: .Fill, h: .Fill, style: new_box, align: .Center, justify: .Center, gap: 7.0

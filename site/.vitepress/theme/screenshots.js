@@ -28,7 +28,7 @@ export const screenshots = [
     file: 'leaderboard.png',
     title: 'Leaderboard',
     category: 'menus',
-    alt: 'Saved Find-the-third top 10 leaderboard showing times, misses and hints',
+    alt: 'Saved top 10 leaderboards with mode tabs for Find the third and Full game',
     caption: 'Per-format top 10s, saved on this device.'
   },
   {

@@ -61,29 +61,50 @@ pub fn reset(mut s: State, seed: u64) {
     }
 }
 
+/// Fill in score format, rank and qualification for a finished solo round.
+fn prepare_solo_score(mut s: State, reason: u64) {
+    s.end_reason = reason
+    let trimmed = std.text.trim(s.score_name)
+    if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
+    s.score_kind = limit_kind(s)
+    s.score_value = limit_value(s)
+    let entry_score = if s.mode == MODE_FIND_THIRD && s.score_kind == LIMIT_CARDS {
+        s.solved
+    } else {
+        s.game.sets
+    }
+    let entry = ScoreEntry {
+        name: "${s.score_name}",
+        score: entry_score,
+        misses: s.game.mistakes,
+        hints: s.game.hints,
+        time_ns: s.elapsed_ns,
+    }
+    s.score_rank = s.leaderboard.rank_for(s.mode, s.score_kind, s.score_value, entry)
+    s.score_qualifies = s.leaderboard.qualifies(s.mode, s.score_kind, s.score_value, entry)
+    s.score_saved = false
+}
+
 /// Best-effort completion of a Find-the-third round: check the top 10 and prepare
 /// the name prompt. `elapsed_ns` must already be final.
 pub fn finish_find_third(mut s: State, reason: u64) {
     if s.game.phase == setgame.Phase.Finished { return }
     s.game.phase = .Finished
-    s.end_reason = reason
     s.error = false
     s.chosen_wrong = -1
     s.hint_active = false
-    let trimmed = std.text.trim(s.score_name)
-    if trimmed.len() > 0u64 { s.score_name = "${trimmed}" } else { s.score_name = "Player" }
-    s.score_kind = limit_kind(s)
-    s.score_value = limit_value(s)
-    let entry = ScoreEntry {
-        name: "${s.score_name}",
-        score: if s.score_kind == LIMIT_CARDS { s.solved } else { s.game.sets },
-        misses: s.game.mistakes,
-        hints: s.game.hints,
-        time_ns: s.elapsed_ns,
-    }
-    s.score_rank = s.leaderboard.rank_for(s.score_kind, s.score_value, entry)
-    s.score_qualifies = s.leaderboard.qualifies(s.score_kind, s.score_value, entry)
-    s.score_saved = false
+    prepare_solo_score(mut s, reason)
+}
+
+/// Finish a solo Full-game round and prepare its top-10 entry. `elapsed_ns` must
+/// already be final.
+pub fn finish_full_solo(mut s: State, reason: u64) {
+    s.game.phase = .Finished
+    s.error = false
+    s.chosen_wrong = -1
+    s.hint_active = false
+    s.game.clear_selection()
+    prepare_solo_score(mut s, reason)
 }
 
 /// End a timed round once the clock reaches the chosen limit. Returns true when this
@@ -100,6 +121,8 @@ pub fn check_time_limit(mut s: State, now: u64) -> bool {
     s.hint_active = false
     if s.mode == MODE_FIND_THIRD {
         finish_find_third(mut s, END_TIME)
+    } else if s.mode == MODE_FULL {
+        finish_full_solo(mut s, END_TIME)
     } else {
         s.game.phase = .Finished
         s.end_reason = END_TIME
@@ -245,7 +268,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                     s.hint_no += 1u64
                     if s.game.phase == setgame.Phase.Finished {
                         s.elapsed_ns = live_elapsed_ns(s, now_ns())
-                        if s.end_reason == END_NONE { s.end_reason = END_DECK }
+                        let reason = if s.end_reason == END_NONE { END_DECK } else { s.end_reason }
+                        if s.mode == MODE_FULL {
+                            finish_full_solo(mut s, reason)
+                        } else {
+                            s.end_reason = reason
+                        }
                     }
                     let dealt = s.game.board.len() > before
                     if s.mode == MODE_MULTI {
@@ -407,42 +435,66 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             }
         }
         .OpenLeaderboard => {
-            if s.screen == SCREEN_OPTIONS && s.mode == MODE_FIND_THIRD {
-                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
-            } else if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+            if s.screen == SCREEN_OPTIONS {
+                if s.mode == MODE_FIND_THIRD {
+                    s.open_leaderboard(MODE_FIND_THIRD, s.third_limit_kind, s.third_limit_value)
+                } else {
+                    s.open_leaderboard(MODE_FULL, s.full_limit_kind, s.full_limit_value)
+                }
+            } else if s.screen == SCREEN_GAME && s.mode != MODE_MULTI
                 && s.game.phase == setgame.Phase.Finished {
-                s.open_leaderboard(s.score_kind, s.score_value)
+                s.open_leaderboard(s.mode, s.score_kind, s.score_value)
             } else if s.screen == SCREEN_HOME || s.screen == SCREEN_LEADERBOARD {
-                s.open_leaderboard(s.third_limit_kind, s.third_limit_value)
+                s.open_leaderboard(MODE_FIND_THIRD, s.third_limit_kind, s.third_limit_value)
             }
         }
         .SelectLeaderboard { kind, value } => {
-            if s.screen == SCREEN_LEADERBOARD && valid_limit(MODE_FIND_THIRD, kind, value) {
+            if s.screen == SCREEN_LEADERBOARD && valid_limit(s.leaderboard_mode, kind, value) {
                 s.leaderboard_kind = kind
                 s.leaderboard_value = value
             }
         }
+        .SelectLeaderboardMode(mode) => {
+            if s.screen == SCREEN_LEADERBOARD && (mode == MODE_FIND_THIRD || mode == MODE_FULL) {
+                let keep = valid_limit(mode, s.leaderboard_kind, s.leaderboard_value)
+                s.leaderboard_mode = mode
+                if !keep {
+                    if mode == MODE_FULL {
+                        s.leaderboard_kind = s.full_limit_kind
+                        s.leaderboard_value = s.full_limit_value
+                    } else {
+                        s.leaderboard_kind = s.third_limit_kind
+                        s.leaderboard_value = s.third_limit_value
+                    }
+                }
+            }
+        }
         .SetScoreName { value } => {
-            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+            if s.screen == SCREEN_GAME && s.mode != MODE_MULTI
                 && s.game.phase == setgame.Phase.Finished && !s.score_saved
                 && value.len() <= MAX_PLAYER_NAME_BYTES {
                 s.score_name = value.clone()
             }
         }
         .SaveScore => {
-            if s.screen == SCREEN_GAME && s.mode == MODE_FIND_THIRD
+            if s.screen == SCREEN_GAME && s.mode != MODE_MULTI
                 && s.game.phase == setgame.Phase.Finished && s.score_qualifies && !s.score_saved {
                 let trimmed = std.text.trim(s.score_name)
                 let name = if trimmed.len() == 0u64 { "Player" } else { trimmed }
+                let entry_score = if s.mode == MODE_FIND_THIRD && s.score_kind == LIMIT_CARDS {
+                    s.solved
+                } else {
+                    s.game.sets
+                }
                 let entry = ScoreEntry {
                     name: "${name}",
-                    score: if s.score_kind == LIMIT_CARDS { s.solved } else { s.game.sets },
+                    score: entry_score,
                     misses: s.game.mistakes,
                     hints: s.game.hints,
                     time_ns: s.elapsed_ns,
                 }
-                if s.leaderboard.qualifies(s.score_kind, s.score_value, entry) {
-                    let rank = s.leaderboard.add(s.score_kind, s.score_value, entry)
+                if s.leaderboard.qualifies(s.mode, s.score_kind, s.score_value, entry) {
+                    let rank = s.leaderboard.add(s.mode, s.score_kind, s.score_value, entry)
                     s.score_rank = rank
                     s.score_saved = true
                     s.score_name = "${name}"

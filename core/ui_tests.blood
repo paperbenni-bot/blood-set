@@ -178,8 +178,32 @@ test "playing to the end shows the game over panel and play again starts fresh" 
     assert st.game.phase == setgame.Phase.Finished
     assert st.game.deck.is_empty()
     assert w.node_count() > 40u64
+    // Solo Full game gets a top-10 prompt and saves into its own mode board.
+    assert st.score_qualifies && !st.score_saved
+    assert st.score_kind == setui.LIMIT_CARDS && st.score_value == setui.FULL_CARDS_81
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let panel = ui.key("root").child("over").child("panel")
+    let field_id = panel.child("score_box").child("name")
+    assert center_of(w, field_id) is .Some(_)
+    w.input_with(mut st, ui.Input.Focus { id: field_id }, setui.draw, setui.on)
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let typed = w.edit_field_with(mut st, field_id, ui.FieldChange {
+        operation: .Paste
+        text: "Finisher"
+        selection: ui.doc.Selection { anchor: 0u64, caret: 8u64 }
+    }, setui.draw, setui.on)
+    assert typed && st.score_name == "Finisher"
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
+    let save = panel.child("score_box").child("save")
+    let .Some((svx, svy)) = center_of(w, save) else { assert false; return }
+    tap(mut w, mut st, svx, svy)
+    assert st.score_saved && st.profile_dirty
+    let board = st.leaderboard.board(setui.MODE_FULL, setui.LIMIT_CARDS, setui.FULL_CARDS_81)
+    assert board.entries.len() == 1u64 && board.entries[0].name == "Finisher"
+    assert st.leaderboard.board(setui.MODE_FIND_THIRD, setui.LIMIT_CARDS, setui.FULL_CARDS_81).entries.is_empty()
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, setui.draw)
     // The game over overlay covers the buttons; tapping Play Again restarts.
-    let again = ui.key("root").child("over").child("panel").child("again")
+    let again = ui.key("root").child("over").child("panel").child("actions").child("again")
     let .Some((ax, ay)) = center_of(w, again) else { assert false; return }
     tap(mut w, mut st, ax, ay)
     assert st.game.phase == setgame.Phase.Playing
